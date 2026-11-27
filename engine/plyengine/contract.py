@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import json
+import re
+from pathlib import Path
+
+import yaml
+from jsonschema import Draft7Validator
+from yaml.events import AliasEvent
+from yaml.resolver import BaseResolver
+
+ROOT = Path(__file__).resolve().parents[1]
+MAX_BODY = 64 * 1024
+MAX_ARCHIVE = 12 * 1024 * 1024
+PITCH = 42
+VALIDATOR = Draft7Validator(json.loads((ROOT / "contract/cut-job-v1.schema.json").read_text()))
+
+
+class JobError(Exception):
+    def __init__(self, code, message, status=422, part_id=None):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+        self.part_id = part_id
+
+    def payload(self):
+        error = {"code": self.code, "message": str(self)}
+        if self.part_id is not None:
+            error["partId"] = self.part_id
+        return {"error": error}
+
+
+class JobLoader(yaml.SafeLoader):
+    # Use JSON-style implicit scalars so the API and engine parse the same
+    # document. Keep dates, YAML 1.1 booleans, and sexagesimals as strings.
+    yaml_implicit_resolvers = {}
+
+
+JobLoader.add_implicit_resolver("tag:yaml.org,2002:int", re.compile(r"^-?(0|[1-9][0-9]*)$"), "-0123456789")
+JobLoader.add_implicit_resolver("tag:yaml.org,2002:float", re.compile(
+    r"^-?(0|[1-9][0-9]*)(\.[0-9]+([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)$"), "-0123456789")
+JobLoader.add_implicit_resolver("tag:yaml.org,2002:bool", re.compile(r"^(true|false)$"), "tf")
+JobLoader.add_implicit_resolver("tag:yaml.org,2002:null", re.compile(r"^(null|)$"), ["n", ""])
+
+
+def unique_mapping(loader, node):
+    entries = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node)
+        if not isinstance(key, str) or key in entries:
+            raise ValueError("YAML mapping keys must be unique strings.")
+        entries[key] = loader.construct_object(value_node)
+    return entries
+
+
+JobLoader.add_constructor(BaseResolver.DEFAULT_MAPPING_TAG, unique_mapping)
+
+
+def read_job(body: bytes):
+    if len(body) > MAX_BODY:
+        raise JobError("job_too_large", "A YAML job may use at most 64 KiB.", 413)
+    try:
+        source = body.decode("utf-8")
+        for index, event in enumerate(yaml.parse(source)):
+            if (index >= 2500 or isinstance(event, AliasEvent)
+                    or getattr(event, "anchor", None) or getattr(event, "tag", None)
+                    or getattr(event, "version", None) or getattr(event, "tags", None)):
+                raise ValueError("Use plain YAML without aliases, tags, or directives.")
+        result = yaml.load(source, Loader=JobLoader)
+    except (UnicodeError, ValueError, yaml.YAMLError, RecursionError) as exc:
+        raise JobError("invalid_yaml", "Use a single YAML document with unique keys and plain values.", 400) from exc
+
+    error = next(VALIDATOR.iter_errors(result), None)
+    if error:
+        field = ".".join(str(segment) for segment in error.path)
+        raise JobError("invalid_dimensions", f"Invalid job field {field or 'job'}: {error.message}")
+    validate_dimensions(result)
+    return result
+
+
+def validate_dimensions(job):
+    stock = job["stock"]
+    if min(stock["widthMm"], stock["depthMm"]) - 2 * stock["edgeClearanceMm"] < 42:
+        raise JobError("invalid_dimensions", "Edge clearance must leave at least 42 mm in both sheet dimensions.")
+    ids = set()
+    tray_count, cell_count = 0, 0
+    for base in job["bases"]:
+        cols, rows = base["widthMm"] // PITCH, base["depthMm"] // PITCH
+        cell_count += cols * rows
+        tray_count += len(base["trays"])
+        for item in (base, *base["trays"]):
+            if item["id"] in ids:
+                raise JobError("invalid_dimensions", f"Duplicate part ID {item['id']}.", part_id=item["id"])
+            ids.add(item["id"])
+        for tray in base["trays"]:
+            cell_count += tray["widthCells"] * tray["depthCells"]
+            if any(a > b for a, b in zip(sorted((tray["widthCells"], tray["depthCells"])), sorted((cols, rows)))):
+                raise JobError("invalid_dimensions", f"Tray {tray['id']} is larger than its drawer grid.", part_id=tray["id"])
+    if tray_count > 48 or cell_count > 1800:
+        raise JobError("job_too_large", "A job supports up to 48 trays and 1,800 base and tray cells.", 413)

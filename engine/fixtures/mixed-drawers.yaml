@@ -1,0 +1,20 @@
+version: 1
+stock:
+  widthMm: 300
+  depthMm: 200
+  thicknessMm: 3
+  burnMm: 0.10
+  edgeClearanceMm: 3
+  partSpacingMm: 2
+bases:
+  - id: drawer-a
+    widthMm: 337
+    depthMm: 253
+    trays:
+      - { id: tray-a, widthCells: 2, depthCells: 3, heightMm: 48 }
+      - { id: tray-b, widthCells: 2, depthCells: 2, heightMm: 34 }
+  - id: drawer-b
+    widthMm: 169
+    depthMm: 127
+    trays:
+      - { id: tray-c, widthCells: 1, depthCells: 2, heightMm: 28 }

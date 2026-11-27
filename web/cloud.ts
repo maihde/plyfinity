@@ -1,0 +1,34 @@
+import type { FirebaseApp } from 'firebase/app'
+
+const env = import.meta.env
+let base: Promise<FirebaseApp> | undefined
+function firebase() {
+  return base ??= import('firebase/app').then(({ initializeApp }) => initializeApp({
+    apiKey: env.VITE_FIREBASE_API_KEY,
+    authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
+    projectId: env.VITE_FIREBASE_PROJECT_ID,
+    appId: env.VITE_FIREBASE_APP_ID,
+  }))
+}
+let check: Promise<import('firebase/app-check').AppCheck> | undefined
+
+export const paidEnabled = Boolean(env.VITE_FIREBASE_API_KEY && env.VITE_PAID_DXF === 'true')
+export const closedBeta = Boolean(env.VITE_FIREBASE_API_KEY && env.VITE_CLOSED_BETA === 'true')
+
+export async function appCheckHeaders(): Promise<Record<string, string>> {
+  if (!env.VITE_FIREBASE_API_KEY || !env.VITE_RECAPTCHA_SITE_KEY) return {}
+  const [app, sdk] = await Promise.all([firebase(), import('firebase/app-check')])
+  check ??= Promise.resolve().then(() => sdk.initializeAppCheck(app, { provider: new sdk.ReCaptchaEnterpriseProvider(env.VITE_RECAPTCHA_SITE_KEY) }))
+  const token = await sdk.getLimitedUseToken(await check)
+  return { 'X-Firebase-AppCheck': token.token }
+}
+
+export async function userHeaders(signIn: boolean): Promise<Record<string, string>> {
+  if (!env.VITE_FIREBASE_API_KEY) throw new Error('Account sign-in is unavailable.')
+  const [app, { getAuth, GoogleAuthProvider, signInWithPopup }] = await Promise.all([firebase(), import('firebase/auth')])
+  const auth = getAuth(app)
+  await auth.authStateReady()
+  const user = auth.currentUser || (signIn ? (await signInWithPopup(auth, new GoogleAuthProvider())).user : null)
+  if (!user) throw new Error('Sign in to access your purchases.')
+  return { Authorization: `Bearer ${await user.getIdToken()}` }
+}

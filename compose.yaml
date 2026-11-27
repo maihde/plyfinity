@@ -1,0 +1,36 @@
+services:
+  engine:
+    build: ./engine
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  api:
+    build:
+      context: .
+      target: api
+    environment:
+      PLYFINITY_RUN_MODE: local
+      PLYFINITY_API_HOST: 0.0.0.0
+      PLYFINITY_ENGINE_URL: http://engine:8080
+    depends_on:
+      engine:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  web:
+    build:
+      context: .
+      target: web-local
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+    environment:
+      PLYFINITY_API_URL: http://api:8080
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      api:
+        condition: service_healthy

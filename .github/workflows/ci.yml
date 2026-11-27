@@ -1,0 +1,30 @@
+name: PlyFinity checks
+on:
+  push:
+  pull_request:
+
+jobs:
+  local-stack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run check && npm test && npm run build
+      - run: docker compose up --build --wait --wait-timeout 90
+      - name: Run engine tests and generate the mixed-drawer fixture
+        run: |
+          docker compose exec -T --user root -e XDG_CACHE_HOME=/tmp engine python -m pip install pytest==9.2.0
+          docker compose cp engine/tests engine:/tmp/plyfinity-tests
+          docker compose cp engine/fixtures engine:/tmp/fixtures
+          docker compose exec -T --user root engine sh -c 'cp -r /tmp/fixtures /engine/fixtures && python -m pytest /tmp/plyfinity-tests'
+          docker compose exec -T engine python -m plyengine fixtures/mixed-drawers.yaml /tmp/mixed-drawers.zip
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - if: failure()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down

@@ -17,3 +17,7 @@ The editor owns drawer dimensions, tray positions, colors, and local draft persi
 - Run the browser workflow against the real engine. Verify drawer switching, selection, rotations, resizing, draft recovery, exclusion of unplaced trays, and matching preview and download.
 - Verify the launch environment’s attestation, API-to-engine IAM, resource limits, budget alerts, scale-to-zero, cold starts, and rollback. Keep ad scripts disabled until consent and placement checks pass.
 - Verify payment success, retry and duplicate events, asynchronous settlement, refunds, account isolation, and retrieval of the exact purchased artifact before enabling checkout.
+
+## Local verification
+
+The mixed-drawer fixture uses a 337 × 253 mm split base and a 169 × 127 mm second base. The engine exported 30 parts on four 300 × 200 mm sheets. LightBurn 1.7.03 imported sheet 1 and reported 292.500 × 169.600 mm for its selected cut paths, matching the manifest. The machine was disconnected during import. Cutting and assembly remain a release gate.

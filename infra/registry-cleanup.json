@@ -1,0 +1,5 @@
+[
+  { "name": "delete-old-images", "action": { "type": "Delete" }, "condition": { "tagState": "any", "olderThan": "120d" } },
+  { "name": "keep-rollback-releases", "action": { "type": "Keep" }, "mostRecentVersions": { "keepCount": 5 } },
+  { "name": "keep-held-versions", "action": { "type": "Keep" }, "condition": { "tagState": "tagged", "tagPrefixes": ["hold-"] } }
+]

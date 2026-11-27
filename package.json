@@ -1,0 +1,43 @@
+{
+  "name": "plyfinity",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "api": "tsx api/server.ts",
+    "build": "vite build && esbuild api/server.ts --bundle --packages=external --platform=node --format=esm --outfile=dist-api/server.mjs",
+    "check": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1",
+    "express": "^5.2.1",
+    "fflate": "^0.8.2",
+    "firebase": "^12.5.0",
+    "firebase-admin": "^13.6.0",
+    "@google-cloud/storage": "^7.17.3",
+    "google-auth-library": "^10.5.0",
+    "lucide-react": "^0.577.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "stripe": "^20.0.0",
+    "three": "^0.182.0",
+    "yaml": "^2.8.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0",
+    "@types/express": "^5.0.5",
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/three": "^0.182.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "esbuild": "^0.27.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.0"
+  }
+}

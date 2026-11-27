@@ -1,0 +1,14 @@
+affine==3.0.1
+ezdxf==1.4.5
+fastapi==0.165.0
+jsonschema==4.26.0
+Markdown==3.11.4
+numpy==2.5.5
+Pillow==13.0.0
+PyYAML==6.0.4
+qrcode==8.2
+rectpack==0.2.2
+scipy==1.18.1
+shapely==2.2.0
+svgpathtools==1.8.0
+uvicorn==0.54.0
