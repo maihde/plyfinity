@@ -1,0 +1,19 @@
+# PlyFinity architecture
+
+The editor owns drawer dimensions, tray positions, colors, and local draft persistence. On export, it sends a versioned YAML fabrication job to the public API. The API validates the job, checks export access, and invokes the private engine. The engine generates and packs baseplate and tray parts and returns a ZIP with full-scale SVG sheets and an assembly manifest. The preview and the download use the same sheet files.
+
+## Milestones
+
+1. Establish Git, architecture decisions, and repository guidance.
+2. Verify the pinned Boxes.py batch generator, sheet packer, and mixed-drawer fixture locally.
+3. Connect the React editor, keyboard and pointer placement, and IndexedDB drafts to the real backend. Run the browser and fabrication checks without cloud credentials.
+4. Run a closed beta, observe a cold export and scale-to-zero, and test a rollback. Verify physical fit before opening the beta publicly. Launch free SVGs with consent-aware ads outside the editor once launch checks pass.
+5. Add Firebase Auth, one-time Stripe Checkout, signed webhook fulfillment in Firestore, and private storage for immutable paid DXF artifacts.
+
+## Release gates
+
+- Generate the mixed-drawer fixture containing a 337 × 253 mm base on 300 × 200 mm stock. Verify dimensions, 42 mm center spacing across seams, parts and operation preservation, panel margins, and consistent preview/export scale.
+- Import the fixture at 1:1 in laser software, cut it with calibrated stock and machine settings, and assemble the base sections and trays. Record the machine, actual material thickness, effective burn, measured fit, and any changes required.
+- Run the browser workflow against the real engine. Verify drawer switching, selection, rotations, resizing, draft recovery, exclusion of unplaced trays, and matching preview and download.
+- Verify the launch environment’s attestation, API-to-engine IAM, resource limits, budget alerts, scale-to-zero, cold starts, and rollback. Keep ad scripts disabled until consent and placement checks pass.
+- Verify payment success, retry and duplicate events, asynchronous settlement, refunds, account isolation, and retrieval of the exact purchased artifact before enabling checkout.
