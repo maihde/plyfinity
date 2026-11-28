@@ -2,7 +2,9 @@ import express, { type Express, type Request, type Response } from 'express'
 import { getAppCheck } from 'firebase-admin/app-check'
 import { getApps, initializeApp } from 'firebase-admin/app'
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth'
+import { getFirestore } from 'firebase-admin/firestore'
 import { createEngine, type Engine } from './engine'
+import { ExportRateLimitError, reserveExport } from './export-quota'
 import { ApiError, parseJob } from './job'
 import { addPurchases } from './purchases'
 
@@ -17,6 +19,7 @@ export function makeServer(engine: Engine, env: NodeJS.ProcessEnv) {
   const firebase = local && env.PLYFINITY_PAID_DXF !== 'true' ? undefined
     : getApps()[0] || initializeApp({ projectId: env.GOOGLE_CLOUD_PROJECT })
   const gate = new Set((env.PLYFINITY_BETA_EMAILS || '').toLowerCase().split(',').map(email => email.trim()).filter(Boolean))
+  const exportQuotas = !local && !gate.size && firebase ? getFirestore(firebase) : null
   app.disable('x-powered-by')
   app.use((_, response, next) => {
     response.set('Cache-Control', 'no-store')
@@ -59,6 +62,7 @@ export function makeServer(engine: Engine, env: NodeJS.ProcessEnv) {
   app.post('/api/v1/cut-jobs', yamlBody, async (request, response) => {
     const job = jobFrom(request)
     await verifyExport(request)
+    if (exportQuotas) await reserveExport(exportQuotas, await verifyUser(request))
     const started = Date.now()
     try {
       const result = await engine.generate(job, 'svg', AbortSignal.timeout(29_000))
@@ -81,6 +85,7 @@ export function makeServer(engine: Engine, env: NodeJS.ProcessEnv) {
     if (error.status === 413 && !(error instanceof ApiError)) error = new ApiError(413, 'job_too_large', 'The request exceeds the upload limit.')
     if (error.status === 415 && !(error instanceof ApiError)) error = new ApiError(415, 'invalid_content_type', 'Send an uncompressed application/yaml job.')
     const failure = error instanceof ApiError ? error : new ApiError(500, 'internal_error', 'The request failed. Try again.')
+    if (failure instanceof ExportRateLimitError) response.set('Retry-After', String(failure.retryAfter))
     if (!(error instanceof ApiError)) console.error('API request failed', error.message)
     response.status(failure.status).json({ error: { code: failure.code, message: failure.message, partId: failure.partId } })
   })

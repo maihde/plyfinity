@@ -1,4 +1,5 @@
 import type { FirebaseApp } from 'firebase/app'
+import type { User } from 'firebase/auth'
 
 const env = import.meta.env
 let base: Promise<FirebaseApp> | undefined
@@ -14,6 +15,31 @@ let check: Promise<import('firebase/app-check').AppCheck> | undefined
 
 export const paidEnabled = Boolean(env.VITE_FIREBASE_API_KEY && env.VITE_PAID_DXF === 'true')
 export const closedBeta = Boolean(env.VITE_FIREBASE_API_KEY && env.VITE_CLOSED_BETA === 'true')
+export const publicBeta = Boolean(env.VITE_FIREBASE_API_KEY && !closedBeta)
+
+async function loadAuth() {
+  const [app, sdk] = await Promise.all([firebase(), import('firebase/auth')])
+  const auth = sdk.getAuth(app)
+  await auth.authStateReady()
+  return { auth, sdk }
+}
+
+function googleAccount(user: User | null): boolean {
+  return Boolean(user?.emailVerified && user.providerData.some(provider => provider.providerId === 'google.com'))
+}
+
+export async function observeGoogleAccount(listener: (signedIn: boolean) => void) {
+  const { auth, sdk } = await loadAuth()
+  return sdk.onIdTokenChanged(auth, user => listener(googleAccount(user)))
+}
+
+export async function signInWithGoogle() {
+  if (!env.VITE_FIREBASE_API_KEY) throw new Error('Google sign-in is unavailable.')
+  const { auth, sdk } = await loadAuth()
+  const provider = new sdk.GoogleAuthProvider()
+  provider.setCustomParameters({ prompt: 'select_account' })
+  return (await sdk.signInWithPopup(auth, provider)).user
+}
 
 export async function appCheckHeaders(): Promise<Record<string, string>> {
   if (!env.VITE_FIREBASE_API_KEY || !env.VITE_RECAPTCHA_SITE_KEY) return {}
@@ -25,10 +51,16 @@ export async function appCheckHeaders(): Promise<Record<string, string>> {
 
 export async function userHeaders(signIn: boolean): Promise<Record<string, string>> {
   if (!env.VITE_FIREBASE_API_KEY) throw new Error('Account sign-in is unavailable.')
-  const [app, { getAuth, GoogleAuthProvider, signInWithPopup }] = await Promise.all([firebase(), import('firebase/auth')])
-  const auth = getAuth(app)
-  await auth.authStateReady()
-  const user = auth.currentUser || (signIn ? (await signInWithPopup(auth, new GoogleAuthProvider())).user : null)
-  if (!user) throw new Error('Sign in to access your purchases.')
+  const { auth } = await loadAuth()
+  const user = auth.currentUser && !auth.currentUser.isAnonymous ? auth.currentUser : signIn ? await signInWithGoogle() : null
+  if (!user) throw new Error('Sign in to continue.')
+  return { Authorization: `Bearer ${await user.getIdToken()}` }
+}
+
+export async function cutUserHeaders(): Promise<Record<string, string>> {
+  if (closedBeta) return userHeaders(true)
+  if (!publicBeta) return {}
+  const { auth, sdk } = await loadAuth()
+  const user = auth.currentUser ?? (await sdk.signInAnonymously(auth)).user
   return { Authorization: `Bearer ${await user.getIdToken()}` }
 }

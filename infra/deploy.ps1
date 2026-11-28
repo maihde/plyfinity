@@ -36,7 +36,7 @@ try {
     if ($env:VITE_FIREBASE_APP_ID -ne $FirebaseAppId -or !$env:VITE_RECAPTCHA_SITE_KEY -or $env:VITE_FIREBASE_PROJECT_ID -ne $Project -or !$env:VITE_FIREBASE_API_KEY) {
         throw 'Set the matching VITE Firebase app and reCAPTCHA variables before deploying.'
     }
-    if ((!$PublicRelease -or $payments) -and !$env:VITE_FIREBASE_AUTH_DOMAIN) { throw 'Set the Firebase Auth domain for sign-in.' }
+    if (!$env:VITE_FIREBASE_AUTH_DOMAIN) { throw 'Set the Firebase Auth domain for sign-in.' }
     if ($PublicRelease -and $env:VITE_ENGINE_SOURCE_URL -notmatch '^https://') { throw 'Set VITE_ENGINE_SOURCE_URL to the matching published engine release.' }
     if (!$PublicRelease -and $env:VITE_AD_SCRIPT_URL) { throw 'Disable ads during the closed beta.' }
     npm ci

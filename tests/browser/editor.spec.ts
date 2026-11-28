@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { parse } from 'yaml'
 import { isOutputEnabled, type CutJob, type Manifest } from '../../shared/job'
+import { EXPORT_LIMIT_CODES } from '../../shared/export-limits'
 
 test('arranges, saves and generates real cut sheets for two drawers', async ({ page }) => {
   await page.goto('/')
@@ -248,4 +249,32 @@ test('exports one selected tray and keeps skipped items in the layout', async ({
   const parts = manifest.sheets.flatMap(sheet => sheet.parts)
   expect(parts).toHaveLength(9)
   expect(parts.every(part => part.trayId === selected[0].id)).toBe(true)
+})
+
+test('explains public export limits and prompts rate-limited guests to sign in', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByText('Saved on this device')).toBeVisible()
+  await page.getByRole('button', { name: 'Help', exact: true }).click()
+  const help = page.getByRole('dialog')
+  await expect(help).toContainText('1 export per minute and 5 per hour')
+  await expect(help).toContainText('3 exports per minute and 20 per hour')
+  await page.getByRole('button', { name: 'Close help' }).click()
+
+  let code: string = EXPORT_LIMIT_CODES.guest
+  await page.route('**/api/v1/cut-jobs', route => route.fulfill({
+    status: 429, headers: { 'Retry-After': '2' }, json: { error: { code } },
+  }))
+  const generate = page.getByRole('button', { name: 'Generate cut sheets' })
+  const googleSignIn = page.getByRole('button', { name: 'Sign in with Google' })
+  await generate.click()
+  await expect(page.getByRole('status')).toContainText('Guest export limit reached. Sign in with Google to continue')
+  await expect(googleSignIn).toBeEnabled()
+  await expect(generate).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Download YAML' })).toBeEnabled()
+
+  await expect(generate).toBeEnabled()
+  code = EXPORT_LIMIT_CODES.google
+  await generate.click()
+  await expect(page.getByRole('status')).toContainText('Export limit reached. Try again at')
+  await expect(googleSignIn).toBeHidden()
 })

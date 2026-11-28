@@ -6,7 +6,8 @@ import {
 } from 'lucide-react'
 import { strFromU8, unzipSync } from 'fflate'
 import { BASE_TYPES, dividerLayoutFits, dividerLimits, HEIGHT_UNIT_MM, isOutputEnabled, MAX_BASES, MAX_HEIGHT_U, MAX_TRAYS, MIN_HEIGHT_U, PITCH, type BaseType, type Manifest, type Stock, type TrayHeight } from '../shared/job'
-import { appCheckHeaders, closedBeta, paidEnabled, userHeaders } from './cloud'
+import { EXPORT_LIMIT_CODES, EXPORT_LIMITS } from '../shared/export-limits'
+import { appCheckHeaders, cutUserHeaders, observeGoogleAccount, paidEnabled, publicBeta, signInWithGoogle, userHeaders } from './cloud'
 import {
   canPlace, colorFor, cutSelection, firstPosition, grid, id, jobYaml, loadDraft, makeProject, newDrawer, resizeDrawer, saveDraft, trayDividerLayout, trayHeightInU,
   type Drawer, type Position, type Project, type Tray,
@@ -43,7 +44,7 @@ function BoxIcon({ size = 18 }: { size?: number }) {
 
 async function getError(response: Response) {
   const data = await response.json().catch(() => null)
-  return new Error(data?.error?.message || `Request failed (${response.status}). Try again.`)
+  return Object.assign(new Error(data?.error?.message || `Request failed (${response.status}). Try again.`), { code: data?.error?.code })
 }
 
 function download(blob: Blob, name: string) {
@@ -119,11 +120,31 @@ function App() {
   const [planScale, setPlanScale] = useState(1)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [signingIn, setSigningIn] = useState(false)
+  const [googleSignedIn, setGoogleSignedIn] = useState(false)
+  const [exportLimit, setExportLimit] = useState<{ retryAt: number; guest: boolean } | null>(null)
   const [result, setResult] = useState<Export | null>(null)
   const [purchases, setPurchases] = useState<PurchaseItem[] | null>(null)
   const [help, setHelp] = useState(false)
   const [storage, setStorage] = useState('Loading draft')
   const [stockExpanded, setStockExpanded] = useState(false)
+
+  useEffect(() => {
+    if (!publicBeta) return
+    let active = true
+    let unsubscribe: (() => void) | undefined
+    void observeGoogleAccount(signedIn => {
+      if (!active) return
+      setGoogleSignedIn(signedIn)
+      if (signedIn) setExportLimit(limit => limit?.guest ? null : limit)
+    }).then(stop => { if (active) unsubscribe = stop; else stop() }).catch(() => {})
+    return () => { active = false; unsubscribe?.() }
+  }, [])
+  useEffect(() => {
+    if (!exportLimit) return
+    const timer = setTimeout(() => setExportLimit(null), Math.max(0, exportLimit.retryAt - Date.now()))
+    return () => clearTimeout(timer)
+  }, [exportLimit])
 
   useEffect(() => {
     let active = true
@@ -207,10 +228,19 @@ function App() {
       setBusy(true)
       setNotice('')
       const response = await fetch('/api/v1/cut-jobs', {
-        method: 'POST', headers: { 'Content-Type': 'application/yaml', ...(closedBeta ? await userHeaders(true) : {}),
+        method: 'POST', headers: { 'Content-Type': 'application/yaml', ...await cutUserHeaders(),
           ...await appCheckHeaders() }, body: yaml,
       })
-      if (!response.ok) throw await getError(response)
+      if (!response.ok) {
+        const error = await getError(response)
+        const guest = error.code === EXPORT_LIMIT_CODES.guest
+        if (response.status === 429 && (guest || error.code === EXPORT_LIMIT_CODES.google)) {
+          const seconds = Math.max(1, Math.min(3600, Number(response.headers.get('Retry-After')) || 60))
+          setExportLimit({ retryAt: Date.now() + seconds * 1000, guest })
+          return
+        }
+        throw error
+      }
       const zip = await response.blob()
       const files = unzipSync(new Uint8Array(await zip.arrayBuffer()))
       const manifest = JSON.parse(strFromU8(files['manifest.json'])) as Manifest
@@ -218,6 +248,17 @@ function App() {
       setResult({ zip, manifest, files })
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Export failed.') }
     finally { setBusy(false) }
+  }
+  async function signInForExports() {
+    setSigningIn(true)
+    setNotice('')
+    try {
+      const user = await signInWithGoogle()
+      if (!user.emailVerified) throw new Error('Verify your Google account email to unlock the higher export limit.')
+      setGoogleSignedIn(true)
+      setExportLimit(limit => limit?.guest ? null : limit)
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Google sign-in failed.') }
+    finally { setSigningIn(false) }
   }
   async function checkout() {
     try {
@@ -247,6 +288,11 @@ function App() {
   useEffect(() => {
     if (paidEnabled && new URLSearchParams(window.location.search).has('purchase')) void listPurchases(false)
   }, [])
+
+  const retryTime = exportLimit && new Date(exportLimit.retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
+  const limitNotice = exportLimit && (exportLimit.guest
+    ? `Guest export limit reached. Sign in with Google to continue, or try again at ${retryTime}.`
+    : `Export limit reached. Try again at ${retryTime}.`)
 
   return <>
     <header className="site-header">
@@ -466,18 +512,20 @@ function App() {
         <div className="export-title"><span className="section-icon"><Layers3 size={19} /></span><div><h2>Cut job</h2>
           <p aria-live="polite">{outputBases} {outputBases === 1 ? 'baseplate' : 'baseplates'} · {outputTrays} {outputTrays === 1 ? 'tray' : 'trays'}{unplaced ? ` · ${unplaced} unplaced` : ''}</p></div></div>
         <div className="export-actions">
+          {((publicBeta && !googleSignedIn) || exportLimit?.guest) && <button className="secondary" disabled={busy || signingIn}
+            onClick={() => void signInForExports()}>{signingIn ? 'Signing in…' : 'Sign in with Google'}</button>}
           <button className="secondary" disabled={!ready || !!exportIssue} onClick={() =>
             download(new Blob([jobYaml(project)], { type: 'application/yaml' }), 'plyfinity-cut-job.yaml')}>
             <FileDown size={17} /> Download YAML
           </button>
           {paidEnabled && <button className="secondary" disabled={!ready || busy || !!exportIssue} onClick={() => void checkout()}>Buy DXF</button>}
-          <button className="primary" disabled={!ready || busy || !!exportIssue} onClick={() => void createSheets()}>
+          <button className="primary" disabled={!ready || busy || signingIn || !!exportIssue || !!exportLimit} onClick={() => void createSheets()}>
             {busy ? <LoaderCircle size={18} className="spinner" /> : <ArrowDownToLine size={18} />}
             {busy ? 'Generating sheets…' : 'Generate cut sheets'}
           </button>
         </div>
       </section>
-      <p className="notice" role="status">{notice || exportIssue}</p>
+      <p className="notice" role="status">{notice || limitNotice || exportIssue}</p>
       <Advertising />
     </main>
 
@@ -490,6 +538,8 @@ function App() {
         <p>Set tray height in Gridfinity units. One U is {HEIGHT_UNIT_MM} mm and includes the tray feet. Select a tray in the list or on the layout, then drag it or use the arrow controls. Focus the preview to use arrow keys and press R to rotate.</p>
         <p>Use Output to choose what goes into the next cut job. Skipped items stay in the layout.</p>
         <p>Generate cut sheets to combine every drawer in this project into one ZIP. SVG sheets use millimetres at 1:1 scale.</p>
+        <p>Public beta cut-sheet limits are {EXPORT_LIMITS.guest.minute} export per minute and {EXPORT_LIMITS.guest.hour} per hour for guests and unverified accounts.
+          Sign in with a verified Google account for {EXPORT_LIMITS.google.minute} exports per minute and {EXPORT_LIMITS.google.hour} per hour.</p>
         {import.meta.env.VITE_ENGINE_SOURCE_URL && <p><a href={import.meta.env.VITE_ENGINE_SOURCE_URL} target="_blank" rel="noreferrer">Fabrication engine source</a></p>}
       </div>
     </dialog>}

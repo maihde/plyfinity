@@ -23,6 +23,14 @@ The script builds separate images, deploys the IAM-protected engine and public A
 4. Record the Firebase Hosting release and both Cloud Run revision names. Roll back Hosting to its prior release and restore API and engine traffic to the corresponding revisions. Repeat an export to verify compatibility.
 5. Confirm the physical fit in [the architecture release gates](architecture.md), publish the matching [engine source release](../engine/README.md), and set its HTTPS URL in `VITE_ENGINE_SOURCE_URL`. Redeploy with `-PublicRelease`. Enable ads only after configuring a provider-approved script and consent process. When `VITE_AD_SCRIPT_URL` is configured, PlyFinity waits for opt-in before loading it, places its slot below the editor, and lets the user withdraw consent. Use a provider integration that targets `#plyfinity-ad` and meets the launch markets’ requirements.
 
+## Public beta export quotas
+
+Enable both Google and Anonymous providers in Firebase Authentication. Create the default Firestore database in Native mode and grant the API runtime service account `roles/datastore.user`. Deploy the deny-all client rules in `infra/firestore.rules`. Configure Firestore TTL for the `expiresAt` field of the `exportQuotas` collection group to clean up expired quota documents.
+
+Each valid public SVG export reserves a slot in Firestore after App Check and before fabrication. Guests use a Firebase anonymous account that persists in their browser. All Firebase users receive the 1-per-minute and 5-per-hour limits unless their token verifies a Google sign-in and verified email. Verified Google users receive 3 starts per minute and 20 per hour. Both windows roll per Firebase UID. A failed fabrication still consumes the reserved slot. Local mode skips cloud authentication and quotas.
+
+Before opening exports, exercise the guest and Google limits through the hosted site and verify the guest sign-in prompt, retry time, and that a denied request never reaches the engine. Monitor quota rejections and App Check failures alongside export usage and spend. An anonymous UID is tied to its browser session data. The Cloud Run instance limits bound concurrent fabrication when traffic comes from many accounts.
+
 ## Paid DXF
 
 Deploy the deny-all client Firestore rules, enable Firebase Auth, and configure a private Cloud Storage bucket with public access prevention and uniform bucket-level access. Grant the API service account Firestore access and access limited to the purchase bucket. Store Stripe’s secret key and webhook signing secret in Secret Manager as `plyfinity-stripe-key` and `plyfinity-stripe-webhook`, and grant the API identity access to those secrets individually.
