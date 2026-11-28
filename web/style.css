@@ -15,13 +15,14 @@ body { margin: 0; min-width: 300px; }
 button, input, select { font: inherit; }
 button { cursor: pointer; color: inherit; }
 button:disabled { cursor: default; opacity: .47; }
-button:focus-visible, input:focus-visible, select:focus-visible, .view-stage:focus-visible { outline: 2px solid #bf6746; outline-offset: 2px; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, .view-stage:focus-visible { outline: 2px solid #bf6746; outline-offset: 2px; }
 button svg { flex: none; }
 h1, h2, p { margin: 0; }
 .site-header { background: var(--paper); border-bottom: 1px solid var(--line); }
 .header-inner { max-width: 1460px; margin: auto; min-height: 69px; padding: 0 clamp(18px, 4vw, 60px); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .wordmark, .header-actions { display: flex; align-items: center; gap: 11px; }
 .wordmark { font-size: 24px; letter-spacing: -.065em; font-weight: 800; color: #24372d; }
+.nav-link { text-decoration: none; }
 .brand-icon { border-radius: 10px; background: var(--forest); color: #f9edca; width: 40px; height: 40px; display: grid; place-items: center; }
 .brand-period { color: var(--rust); }
 .primary, .secondary, .help-button, .icon-button, .text-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 8px; font-size: .84rem; font-weight: 650; white-space: nowrap; }
@@ -157,6 +158,17 @@ dialog::backdrop { background: #111d18ad; }
 .sheet-controls { display: flex; align-items: center; gap: 6px; font-size: .8rem; }
 .help-copy { padding: 15px 17px; color: var(--muted); font-size: .9rem; display: grid; gap: 12px; line-height: 1.5; }
 .help-copy .secondary { margin-left: 7px; }
+.about-page { max-width: 780px; margin: 0 auto; padding: clamp(28px, 6vw, 62px) clamp(18px, 4vw, 42px) 50px; line-height: 1.55; }
+.about-page h1 { font-size: clamp(2.1rem, 6vw, 3.35rem); line-height: 1.08; letter-spacing: -.05em; color: var(--forest); }
+.about-page p { margin-top: 12px; color: var(--muted); }
+.about-page .about-intro { font-size: clamp(1.08rem, 2.5vw, 1.25rem); color: var(--ink); }
+.about-page section { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line); }
+.about-page h2 { font-size: 1.26rem; }
+.about-page a { color: var(--forest); text-underline-offset: 3px; }
+.about-page a:hover { color: var(--rust); }
+.about-tools { display: grid; gap: 14px; padding: 0; margin: 12px 0 0; list-style: none; }
+.about-tools a { font-weight: 650; }
+.about-tools p { margin-top: 3px; }
 .ads { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; padding: 10px; color: var(--muted); font-size: .83rem; }
 .spinner { animation: spin .8s infinite linear; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -176,7 +188,8 @@ dialog::backdrop { background: #111d18ad; }
   .export-actions { flex-basis: 100%; justify-content: flex-start; }
   .view-stage { min-height: 325px; height: 51vh; max-height: 490px; }
   .workspace { padding-top: 14px; }
-  .header-inner { min-height: 61px; }
+  .header-inner { min-height: 61px; flex-wrap: wrap; gap: 8px 12px; padding-block: 8px; }
+  .header-actions { flex-wrap: wrap; }
   .help-button span { display: none; }
   .tray-list { max-height: 245px; }
 }

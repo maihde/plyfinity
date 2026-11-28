@@ -4,6 +4,7 @@
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
     "rewrites": [
       { "source": "/api/**", "run": { "serviceId": "plyfinity-api", "region": "us-central1", "pinTag": true } },
+      { "source": "/about", "destination": "/about.html" },
       { "source": "**", "destination": "/index.html" }
     ],
     "headers": [

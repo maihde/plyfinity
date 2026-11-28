@@ -299,6 +299,7 @@ function App() {
       <div className="header-inner">
         <h1 className="wordmark"><span className="brand-icon"><Layers3 size={23} strokeWidth={2.25} aria-hidden="true" /></span><span>PlyFinity<span className="brand-period" aria-hidden="true">.</span></span></h1>
         <div className="header-actions">
+          <a className="help-button nav-link" href="/about">About</a>
           <button className="help-button" aria-label="Help" onClick={() => setHelp(true)}><CircleHelp size={17} /> <span>Help</span></button>
           {paidEnabled && <button className="secondary" onClick={() => void listPurchases()}>Purchases</button>}
           <button className="secondary" onClick={() => {
