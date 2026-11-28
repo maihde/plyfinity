@@ -8,7 +8,7 @@ export type Project = { version: 1; stock: Stock; drawers: Drawer[]; activeDrawe
 
 const colors = ['#8bc7b5', '#ed9a76', '#e9bc69', '#a5a5d7', '#79b1d3', '#db9cb9', '#aec37b', '#cca68a']
 export const defaultStock: Stock = {
-  widthMm: 300, depthMm: 200, thicknessMm: 3, burnMm: 0.1, edgeClearanceMm: 3, partSpacingMm: 2,
+  widthMm: 300, depthMm: 300, thicknessMm: 3, burnMm: 0.1, edgeClearanceMm: 3, partSpacingMm: 2,
 }
 
 export function trayHeightInU(tray: TrayHeight, thicknessMm: number) {
