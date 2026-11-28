@@ -344,7 +344,7 @@ function App() {
 
           <section className="sidebar-section stock-section">
             <button className="section-title section-button" onClick={() => setStockExpanded(!stockExpanded)} aria-expanded={stockExpanded} aria-controls="stock-detail">
-              <span className="section-icon"><Settings2 size={17} /></span><span className="section-name">Stock panel</span><ChevronDown size={16} className={stockExpanded ? 'flipped' : ''} />
+              <span className="section-icon"><Settings2 size={17} /></span><span className="section-name">Stock panel ({project.stock.thicknessMm}mm thick)</span><ChevronDown size={16} className={stockExpanded ? 'flipped' : ''} />
             </button>
             <div className="field-row">
               <NumberField label="Sheet width" value={project.stock.widthMm} min={46} max={1500} unit="mm" onCommit={value => stockChange('widthMm', value)} />
