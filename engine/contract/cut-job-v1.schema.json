@@ -27,14 +27,28 @@
           "id": { "$ref": "#/definitions/id" },
           "widthMm": { "type": "integer", "minimum": 42, "maximum": 1008 },
           "depthMm": { "type": "integer", "minimum": 42, "maximum": 1008 },
+          "baseType": { "enum": ["standard", "refined"] },
+          "cutPads": { "type": "boolean" },
+          "output": { "type": "boolean" },
           "trays": {
             "type": "array", "maxItems": 48,
             "items": {
-              "type": "object", "required": ["id", "widthCells", "depthCells", "heightMm"], "additionalProperties": false,
+              "type": "object", "required": ["id", "widthCells", "depthCells"], "additionalProperties": false,
+              "oneOf": [{ "required": ["heightU"] }, { "required": ["heightMm"] }],
               "properties": {
                 "id": { "$ref": "#/definitions/id" },
                 "widthCells": { "type": "integer", "minimum": 1, "maximum": 12 },
                 "depthCells": { "type": "integer", "minimum": 1, "maximum": 12 },
+                "output": { "type": "boolean" },
+                "dividers": { "type": "boolean" },
+                "dividerLayout": {
+                  "type": "object", "required": ["columns", "rows"], "additionalProperties": false,
+                  "properties": {
+                    "columns": { "type": "integer", "minimum": 1, "maximum": 12 },
+                    "rows": { "type": "integer", "minimum": 1, "maximum": 12 }
+                  }
+                },
+                "heightU": { "type": "integer", "minimum": 3, "maximum": 21 },
                 "heightMm": { "type": "integer", "minimum": 15, "maximum": 150 }
               }
             }

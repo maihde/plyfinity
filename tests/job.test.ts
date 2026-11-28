@@ -1,16 +1,61 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { Raycaster, Vector3 } from 'three'
 import { ApiError, engineYaml, parseJob } from '../api/job'
 import { nextStatus } from '../api/payment-state'
-import { canPlace, footprint, makeProject, resizeDrawer, toCutJob } from '../web/project'
+import { baseplateMeshes } from '../web/baseplate'
+import { canPlace, cutSelection, footprint, makeProject, resizeDrawer, toCutJob, trayCompartments, trayDividerLayout, trayHeightInU, trayWallHeight } from '../web/project'
 
 const yaml = readFileSync('engine/fixtures/mixed-drawers.yaml', 'utf8')
+
+test('baseplate meshes leave the openings clear at the correct layer heights', () => {
+  const drawer = { ...makeProject(false).drawers[0], widthMm: 85, depthMm: 43 }
+  const standard = baseplateMeshes(drawer, 3)
+  const refined = baseplateMeshes({ ...drawer, baseType: 'refined' }, 3)
+  assert.equal(standard.length, 1)
+  assert.equal(refined.length, 2)
+  for (const mesh of [...standard, ...refined]) mesh.updateMatrixWorld()
+
+  function topAt(meshes: typeof standard, x: number) {
+    const ray = new Raycaster(new Vector3(x, 20, 0), new Vector3(0, -1, 0))
+    const surface = ray.intersectObjects(meshes)[0]
+    return surface && Math.round(surface.point.y * 1000) / 1000
+  }
+
+  assert.equal(topAt(standard, -21), undefined)
+  assert.equal(topAt(standard, -9), undefined)
+  assert.equal(topAt(standard, 0), 3)
+  assert.equal(topAt(refined, -21), undefined)
+  assert.equal(topAt(refined, -9), 3)
+  assert.equal(topAt(refined, 0), 6)
+})
 
 test('strict job parsing accepts the canonical two-drawer fixture', () => {
   const job = parseJob(Buffer.from(yaml))
   assert.equal(job.bases.length, 2)
   assert.deepEqual(parseJob(Buffer.from(engineYaml(job))), job)
+})
+
+test('whole-unit heights reach the cut job and saved millimetre heights retain their geometry', () => {
+  const project = makeProject()
+  const tray = project.drawers[0].trays[0]
+  assert.equal(tray.heightU, 7)
+  assert.equal(trayWallHeight(tray, 3), 46)
+  assert.equal(trayWallHeight(tray, 6), 43)
+  assert.equal(toCutJob(project).bases[0].trays[0].heightU, 7)
+
+  const legacy = { ...tray, heightU: undefined, heightMm: 36 }
+  project.drawers[0].trays[0] = legacy
+  assert.equal(trayHeightInU(legacy, 3), 39 / 7)
+  assert.equal(trayWallHeight(legacy, 3), 36)
+  assert.equal(toCutJob(project).bases[0].trays[0].heightMm, 36)
+
+  const units = yaml.replace('heightMm: 48', 'heightU: 7')
+  assert.equal(parseJob(Buffer.from(units)).bases[0].trays[0].heightU, 7)
+  for (const height of ['heightU: 2', 'heightU: 22', 'heightU: 4.5', 'heightU: 7, heightMm: 48']) {
+    assert.throws(() => parseJob(Buffer.from(units.replace('heightU: 7', height))), /Invalid job field/)
+  }
 })
 
 test('YAML parser rejects unsafe or unsupported request values', () => {
@@ -32,6 +77,27 @@ test('YAML parser rejects unsafe or unsupported request values', () => {
   }
 })
 
+test('custom divider counts are independent of the tray footprint and rotate with it', () => {
+  const project = makeProject()
+  const drawer = project.drawers[0]
+  const tray = { ...drawer.trays[0], widthCells: 1, depthCells: 1, dividers: true }
+  assert.deepEqual(trayDividerLayout(tray), { columns: 2, rows: 1 })
+  const custom = { ...tray, dividerLayout: { columns: 3, rows: 2 } }
+  drawer.trays[0] = custom
+  assert.deepEqual(trayCompartments(custom), { width: 3, depth: 2 })
+  assert.deepEqual(trayCompartments({ ...custom, rotation: 90 }), { width: 2, depth: 3 })
+  assert.deepEqual(parseJob(Buffer.from(engineYaml(toCutJob(project)))).bases[0].trays[0].dividerLayout, custom.dividerLayout)
+
+  drawer.trays[0] = { ...custom, dividers: false }
+  assert.deepEqual(trayDividerLayout(drawer.trays[0]), custom.dividerLayout)
+  assert.equal(toCutJob(project).bases[0].trays[0].dividerLayout, undefined)
+
+  drawer.trays[0] = { ...custom, dividerLayout: { columns: 4, rows: 2 } }
+  const job = toCutJob(project)
+  job.stock = { ...job.stock, thicknessMm: 6 }
+  assert.throws(() => parseJob(Buffer.from(engineYaml(job))), /compartments are too narrow/)
+})
+
 test('footprint rotation is local and resizing preserves unplaced trays', () => {
   const project = makeProject()
   const drawer = project.drawers[0]
@@ -46,6 +112,25 @@ test('footprint rotation is local and resizing preserves unplaced trays', () => 
   drawer.trays[0] = { ...tray, rotation: 90, color: '#000' }
   assert.deepEqual(toCutJob(project), originalJob)
   assert.deepEqual(parseJob(Buffer.from(engineYaml(originalJob))), originalJob)
+})
+
+test('disabled output keeps layout data and skips cut validation for that item', () => {
+  const project = makeProject()
+  const drawer = project.drawers[0]
+  drawer.output = false
+  drawer.trays[0] = { ...drawer.trays[0], output: false, position: null, widthCells: 12 }
+  assert.deepEqual(cutSelection(project), { baseCount: 0, trayCount: 4, totalTrays: 5, unplaced: 0, issue: '' })
+  const job = parseJob(Buffer.from(engineYaml(toCutJob(project))))
+  assert.equal(job.bases[0].output, false)
+  assert.equal(job.bases[0].trays[0].output, false)
+  assert.equal(job.bases[0].trays[0].widthCells, 12)
+  assert.equal(job.bases[0].trays[1].output, undefined)
+
+  for (const tray of drawer.trays) tray.output = false
+  for (const tray of job.bases[0].trays) tray.output = false
+  assert.throws(() => toCutJob(project), /at least one baseplate or tray/)
+  assert.throws(() => parseJob(Buffer.from(engineYaml(job))),
+    (error: unknown) => error instanceof ApiError && error.code === 'empty_job')
 })
 
 test('failed or out-of-order payment events cannot undo settlement or a full refund', () => {

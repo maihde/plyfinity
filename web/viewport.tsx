@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { PITCH } from '../shared/job'
-import { canPlace, footprint, grid, type Drawer, type Position, type Tray } from './project'
+import { isOutputEnabled, PITCH } from '../shared/job'
+import { baseplateMeshes, paintBaseplate } from './baseplate'
+import { canPlace, footprint, grid, trayCompartments, trayWallHeight, type Drawer, type Position, type Tray } from './project'
 
 type Props = {
   drawer: Drawer
@@ -15,29 +16,47 @@ type Props = {
   onUnavailable: () => void
 }
 
-function shadedBox(w: number, h: number, d: number, color: THREE.ColorRepresentation, x: number, y: number, z: number) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.88 }))
-  mesh.position.set(x, y, z)
-  return mesh
-}
+const SKIPPED_TRAY_OPACITY = 0.38
 
 function trayModel(tray: Tray, thickness: number) {
   const model = new THREE.Group()
+  const transparent = !isOutputEnabled(tray)
+  const finish = { roughness: 0.88, transparent, opacity: transparent ? SKIPPED_TRAY_OPACITY : 1, depthWrite: !transparent }
+  function addPanel(width: number, height: number, depth: number, color: THREE.Color, x: number, y: number, z: number) {
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), new THREE.MeshStandardMaterial({ ...finish, color }))
+    panel.position.set(x, y, z)
+    model.add(panel)
+  }
+
   const { width, depth } = footprint(tray)
   const w = width * PITCH - 1.2
   const d = depth * PITCH - 1.2
-  const h = tray.heightMm
+  const h = trayWallHeight(tray, thickness)
   const color = new THREE.Color(tray.color)
-  model.add(shadedBox(w, thickness, d, color.clone().multiplyScalar(0.65), 0, thickness / 2, 0))
-  model.add(shadedBox(w, h, thickness, color, 0, h / 2, (d - thickness) / 2))
-  model.add(shadedBox(w, h, thickness, color, 0, h / 2, -(d - thickness) / 2))
-  model.add(shadedBox(thickness, h, d - thickness * 2, color, (w - thickness) / 2, h / 2, 0))
-  model.add(shadedBox(thickness, h, d - thickness * 2, color, -(w - thickness) / 2, h / 2, 0))
+  addPanel(w, thickness, d, color.clone().multiplyScalar(0.65), 0, thickness / 2, 0)
+  addPanel(w, h, thickness, color, 0, h / 2, (d - thickness) / 2)
+  addPanel(w, h, thickness, color, 0, h / 2, -(d - thickness) / 2)
+  addPanel(thickness, h, d - thickness * 2, color, (w - thickness) / 2, h / 2, 0)
+  addPanel(thickness, h, d - thickness * 2, color, -(w - thickness) / 2, h / 2, 0)
+  const compartments = trayCompartments(tray)
+  const dividerColor = color.clone().multiplyScalar(0.86)
+  const dividerHeight = h - thickness
+  const dividerY = (h + thickness) / 2
+  for (let column = 1; column < compartments.width; column++) {
+    const x = (w - thickness) * (column / compartments.width - 0.5)
+    addPanel(thickness, dividerHeight, d - thickness * 2, dividerColor, x, dividerY, 0)
+  }
+  for (let row = 1; row < compartments.depth; row++) {
+    const z = (d - thickness) * (row / compartments.depth - 0.5)
+    addPanel(w - thickness * 2, dividerHeight, thickness, dividerColor, 0, dividerY, z)
+  }
   const geometry = new THREE.BufferGeometry().setFromPoints([
     new THREE.Vector3(-w / 2, h + 0.3, -d / 2), new THREE.Vector3(w / 2, h + 0.3, -d / 2),
     new THREE.Vector3(w / 2, h + 0.3, d / 2), new THREE.Vector3(-w / 2, h + 0.3, d / 2),
   ])
-  const outline = new THREE.LineLoop(geometry, new THREE.LineBasicMaterial({ color: '#fff2bf', depthTest: false }))
+  const outline = new THREE.LineLoop(geometry, new THREE.LineBasicMaterial({
+    color: '#fff2bf', depthTest: false, depthWrite: false, transparent: true,
+  }))
   outline.renderOrder = 4
   outline.name = 'selection'
   outline.visible = false
@@ -46,10 +65,14 @@ function trayModel(tray: Tray, thickness: number) {
   return model
 }
 
+function baseplateHeight(drawer: Drawer, thickness: number) {
+  return drawer.baseType === 'refined' ? 2 * thickness : thickness
+}
+
 function placeModel(model: THREE.Group, drawer: Drawer, tray: Tray, position: Position, thickness: number) {
   const size = footprint(tray)
   const { marginX, marginY } = grid(drawer)
-  model.position.set(-drawer.widthMm / 2 + marginX + (position.x + size.width / 2) * PITCH, thickness,
+  model.position.set(-drawer.widthMm / 2 + marginX + (position.x + size.width / 2) * PITCH, baseplateHeight(drawer, thickness),
     -drawer.depthMm / 2 + marginY + (position.y + size.depth / 2) * PITCH)
 }
 
@@ -57,7 +80,7 @@ function dispose(group: THREE.Group) {
   group.traverse(item => {
     if (item instanceof THREE.Mesh || item instanceof THREE.Line) {
       item.geometry.dispose()
-      if (item.material instanceof THREE.Material) item.material.dispose()
+      for (const material of Array.isArray(item.material) ? item.material : [item.material]) material.dispose()
     }
   })
   group.clear()
@@ -66,6 +89,7 @@ function dispose(group: THREE.Group) {
 export function Viewport(props: Props) {
   const host = useRef<HTMLDivElement>(null)
   const model = useRef<THREE.Group>(null)
+  const base = useRef<THREE.Group>(null)
   const trays = useRef(new Map<string, THREE.Group>())
   const cameraControl = useRef<{ fit: () => void; zoom: (factor: number) => void }>(null)
   const latest = useRef(props)
@@ -96,7 +120,9 @@ export function Viewport(props: Props) {
     fill.position.set(200, 140, 230)
     scene.add(fill)
     const objects = new THREE.Group()
-    scene.add(objects)
+    const plate = new THREE.Group()
+    scene.add(plate, objects)
+    base.current = plate
     model.current = objects
     const fit = () => {
       const { widthMm, depthMm } = latest.current.drawer
@@ -193,13 +219,22 @@ export function Viewport(props: Props) {
       cancelAnimationFrame(frame)
       observer.disconnect()
       controls.dispose()
+      dispose(plate)
       dispose(objects)
       renderer.dispose()
       renderer.domElement.remove()
+      base.current = null
       model.current = null
       cameraControl.current = null
     }
   }, [])
+
+  useEffect(() => {
+    const group = base.current
+    if (!group) return
+    dispose(group)
+    group.add(...baseplateMeshes(props.drawer, props.thickness))
+  }, [props.drawer.widthMm, props.drawer.depthMm, props.drawer.baseType, props.thickness])
 
   useEffect(() => {
     const group = model.current
@@ -207,17 +242,6 @@ export function Viewport(props: Props) {
     const { drawer, thickness } = props
     dispose(group)
     trays.current.clear()
-    const cells = grid(drawer)
-    group.add(shadedBox(drawer.widthMm, thickness + 2.5, drawer.depthMm, '#825735', 0, thickness / 2 - 2.25, 0))
-    group.add(shadedBox(drawer.widthMm - 0.25, 1.4, drawer.depthMm - 0.25, '#be945e', 0, thickness - 0.7, 0))
-    for (let z = 0; z < cells.depth; z++) {
-      for (let x = 0; x < cells.width; x++) {
-        const centerX = -drawer.widthMm / 2 + cells.marginX + (x + 0.5) * PITCH
-        const centerZ = -drawer.depthMm / 2 + cells.marginY + (z + 0.5) * PITCH
-        group.add(shadedBox(38, 0.6, 38, '#805b3b', centerX, thickness + 0.05, centerZ))
-        group.add(shadedBox(35.5, 0.5, 35.5, (x + z) % 2 ? '#ae8354' : '#b58959', centerX + 0.4, thickness + 0.37, centerZ + 0.4))
-      }
-    }
     for (const tray of drawer.trays) {
       if (!tray.position) continue
       const object = trayModel(tray, thickness)
@@ -240,10 +264,21 @@ export function Viewport(props: Props) {
 
 export function PlanView({ drawer, selected, onSelect, onMove, scale }: Pick<Props, 'drawer' | 'selected' | 'onSelect' | 'onMove'> & { scale: number }) {
   const board = useRef<HTMLDivElement>(null)
+  const plate = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{ id: string; startX: number; startY: number; position: Position | undefined }>(null)
   const [ghost, setGhost] = useState<{ id: string; position: Position } | null>(null)
   const cells = grid(drawer)
   const unit = 100 * PITCH / drawer.widthMm
+  useEffect(() => {
+    const canvas = plate.current
+    const context = canvas?.getContext('2d')
+    if (!canvas || !context) return
+    context.setTransform(1, 0, 0, 1, 0, 0)
+    context.clearRect(0, 0, canvas.width, canvas.height)
+    context.scale(2, 2)
+    paintBaseplate(context, drawer)
+  }, [drawer.widthMm, drawer.depthMm, drawer.baseType])
+
   const trayPosition = (position: Position, trait: Tray) => {
     const size = footprint(trait)
     return { left: `${(cells.marginX + position.x * PITCH) / drawer.widthMm * 100}%`,
@@ -254,15 +289,15 @@ export function PlanView({ drawer, selected, onSelect, onMove, scale }: Pick<Pro
     <div ref={board} className="plan-board" style={{
       aspectRatio: drawer.widthMm / drawer.depthMm, '--board-ratio': drawer.widthMm / drawer.depthMm, transform: `scale(${scale})`,
     } as CSSProperties}>
-      <div className="plan-cells" style={{ gridTemplateColumns: `repeat(${cells.width}, 1fr)`, gridTemplateRows: `repeat(${cells.depth}, 1fr)`,
-        inset: `${cells.marginY / drawer.depthMm * 100}% ${cells.marginX / drawer.widthMm * 100}%` }}>
-        {Array.from({ length: cells.width * cells.depth }, (_, index) => <span key={index} />)}
-      </div>
+      <canvas ref={plate} className="plan-baseplate" width={2 * drawer.widthMm} height={2 * drawer.depthMm} aria-hidden="true" />
       {drawer.trays.map(tray => {
         if (!tray.position) return null
         const position = ghost?.id === tray.id ? ghost.position : tray.position
-        return <button key={tray.id} className={`plan-tray ${selected === tray.id ? 'selected' : ''}`}
-          style={{ ...trayPosition(position, tray), backgroundColor: tray.color }} aria-label={`Select ${tray.name} on plan`}
+        const compartments = trayCompartments(tray)
+        const output = isOutputEnabled(tray)
+        const backgroundColor = output ? tray.color : `color-mix(in srgb, ${tray.color} ${SKIPPED_TRAY_OPACITY * 100}%, transparent)`
+        return <button key={tray.id} className={`plan-tray ${selected === tray.id ? 'selected' : ''} ${output ? '' : 'output-off'}`}
+          style={{ ...trayPosition(position, tray), backgroundColor }} aria-label={`Select ${tray.name} on plan`}
           aria-description={`Column ${position.x + 1}, row ${position.y + 1}`}
           aria-pressed={selected === tray.id} onClick={() => onSelect(tray.id)}
           onPointerDown={event => {
@@ -288,7 +323,13 @@ export function PlanView({ drawer, selected, onSelect, onMove, scale }: Pick<Pro
             setGhost(null)
           }}
           onPointerCancel={() => { drag.current = null; setGhost(null) }}>
-          {tray.widthCells} × {tray.depthCells}
+          {compartments.width * compartments.depth > 1 && <span className="plan-compartments" aria-hidden="true" style={{
+            gridTemplateColumns: `repeat(${compartments.width}, 1fr)`,
+            gridTemplateRows: `repeat(${compartments.depth}, 1fr)`,
+          }}>
+            {Array.from({ length: compartments.width * compartments.depth }, (_, index) => <span key={index} />)}
+          </span>}
+          <span className="plan-tray-size">{tray.widthCells} × {tray.depthCells}</span>
         </button>
       })}
     </div>

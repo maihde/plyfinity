@@ -1,5 +1,5 @@
 import { stringify } from 'yaml'
-import { PITCH, type CutBase, type CutJob, type CutTray, type Stock } from '../shared/job'
+import { dividerLayoutFits, HEIGHT_UNIT_MM, isOutputEnabled, PITCH, type CutBase, type CutJob, type CutTray, type Stock, type TrayHeight } from '../shared/job'
 
 export type Position = { x: number; y: number }
 export type Tray = CutTray & { name: string; color: string; rotation: 0 | 90; position: Position | null }
@@ -9,6 +9,14 @@ export type Project = { version: 1; stock: Stock; drawers: Drawer[]; activeDrawe
 const colors = ['#8bc7b5', '#ed9a76', '#e9bc69', '#a5a5d7', '#79b1d3', '#db9cb9', '#aec37b', '#cca68a']
 export const defaultStock: Stock = {
   widthMm: 300, depthMm: 200, thicknessMm: 3, burnMm: 0.1, edgeClearanceMm: 3, partSpacingMm: 2,
+}
+
+export function trayHeightInU(tray: TrayHeight, thicknessMm: number) {
+  return tray.heightU ?? (tray.heightMm + thicknessMm) / HEIGHT_UNIT_MM
+}
+
+export function trayWallHeight(tray: TrayHeight, thicknessMm: number) {
+  return tray.heightMm ?? tray.heightU * HEIGHT_UNIT_MM - thicknessMm
 }
 
 export function id(prefix: string) {
@@ -35,6 +43,20 @@ export function footprint(tray: Tray) {
   return tray.rotation === 90
     ? { width: tray.depthCells, depth: tray.widthCells }
     : { width: tray.widthCells, depth: tray.depthCells }
+}
+
+export function trayDividerLayout(tray: CutTray) {
+  if (tray.dividerLayout) return tray.dividerLayout
+  if (tray.widthCells === 1 && tray.depthCells === 1) {
+    return { columns: 2, rows: 1 }
+  }
+  return { columns: tray.widthCells, rows: tray.depthCells }
+}
+
+export function trayCompartments(tray: Tray) {
+  if (!tray.dividers) return { width: 1, depth: 1 }
+  const { columns, rows } = trayDividerLayout(tray)
+  return tray.rotation === 90 ? { width: rows, depth: columns } : { width: columns, depth: rows }
 }
 
 export function canPlace(drawer: Drawer, tray: Tray, position: Position) {
@@ -75,25 +97,43 @@ export function makeProject(example = true): Project {
   const drawer = newDrawer(1)
   if (example) {
     const initial = [
-      ['Hand tools', 3, 2, 46, 0, 0], ['Fasteners', 2, 2, 36, 3, 0], ['Bits', 2, 1, 24, 5, 0],
-      ['Measuring', 2, 3, 37, 0, 2], ['Hardware', 2, 2, 28, 2, 2],
+      ['Hand tools', 3, 2, 7, 0, 0], ['Fasteners', 2, 2, 6, 3, 0], ['Bits', 2, 1, 4, 5, 0],
+      ['Measuring', 2, 3, 6, 0, 2], ['Hardware', 2, 2, 4, 2, 2],
     ] as const
-    drawer.trays = initial.map(([name, widthCells, depthCells, heightMm, x, y], i) => ({
-      id: id('tray'), name, widthCells, depthCells, heightMm, color: colors[i], rotation: 0, position: { x, y },
+    drawer.trays = initial.map(([name, widthCells, depthCells, heightU, x, y], i) => ({
+      id: id('tray'), name, widthCells, depthCells, heightU, color: colors[i], rotation: 0, position: { x, y },
     }))
   }
   return { version: 1, stock: { ...defaultStock }, drawers: [drawer], activeDrawerId: drawer.id }
 }
 
+export function cutSelection(project: Project) {
+  const allTrays = project.drawers.flatMap(drawer => drawer.trays)
+  const trays = allTrays.filter(isOutputEnabled)
+  const baseCount = project.drawers.filter(isOutputEnabled).length
+  const unplaced = trays.filter(tray => tray.position === null).length
+  const invalid = trays.find(tray => !dividerLayoutFits(tray, project.stock))
+  let issue = ''
+  if (!baseCount && !trays.length) issue = 'Turn on Output for at least one baseplate or tray.'
+  else if (unplaced) issue = 'Place or turn off Output for unplaced trays before exporting.'
+  else if (invalid) issue = `Reduce the divider columns or rows for ${invalid.name} before exporting.`
+  return { baseCount, trayCount: trays.length, totalTrays: allTrays.length, unplaced, issue }
+}
+
 export function toCutJob(project: Project): CutJob {
-  if (project.drawers.some(drawer => drawer.trays.some(tray => tray.position === null))) {
-    throw new Error('Place or remove all unplaced trays before exporting.')
-  }
+  const { issue } = cutSelection(project)
+  if (issue) throw new Error(issue)
   return {
     version: 1,
     stock: project.stock,
     bases: project.drawers.map(drawer => ({ id: drawer.id, widthMm: drawer.widthMm, depthMm: drawer.depthMm,
-      trays: drawer.trays.map(({ id: trayId, widthCells, depthCells, heightMm }) => ({ id: trayId, widthCells, depthCells, heightMm })),
+      baseType: drawer.baseType ?? 'standard', cutPads: drawer.cutPads ?? false,
+      ...(drawer.output === false ? { output: false } : {}),
+      trays: drawer.trays.map(({ id, widthCells, depthCells, heightU, heightMm, dividers, dividerLayout, output }) => ({
+        id, widthCells, depthCells, ...(heightU === undefined ? { heightMm } : { heightU }),
+        ...(output === false ? { output } : {}),
+        ...(dividers ? { dividers, ...(dividerLayout ? { dividerLayout } : {}) } : {}),
+      })),
     })),
   }
 }

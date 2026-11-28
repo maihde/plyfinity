@@ -1,14 +1,14 @@
 import { lazy, Suspense, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Box, ChevronDown, CircleHelp, Copy, Crosshair,
+  ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Box, ChevronDown, CircleHelp, Copy, Crosshair, FileDown,
   Grid2X2, Layers3, LoaderCircle, Maximize, Minus, MousePointer2, Plus, RotateCw, Settings2, Trash2, X,
 } from 'lucide-react'
 import { strFromU8, unzipSync } from 'fflate'
-import { MAX_BASES, MAX_TRAYS, PITCH, type Manifest, type Stock } from '../shared/job'
+import { BASE_TYPES, dividerLayoutFits, dividerLimits, HEIGHT_UNIT_MM, isOutputEnabled, MAX_BASES, MAX_HEIGHT_U, MAX_TRAYS, MIN_HEIGHT_U, PITCH, type BaseType, type Manifest, type Stock, type TrayHeight } from '../shared/job'
 import { appCheckHeaders, closedBeta, paidEnabled, userHeaders } from './cloud'
 import {
-  canPlace, colorFor, firstPosition, grid, id, jobYaml, loadDraft, makeProject, newDrawer, resizeDrawer, saveDraft,
+  canPlace, colorFor, cutSelection, firstPosition, grid, id, jobYaml, loadDraft, makeProject, newDrawer, resizeDrawer, saveDraft, trayDividerLayout, trayHeightInU,
   type Drawer, type Position, type Project, type Tray,
 } from './project'
 import './style.css'
@@ -27,6 +27,7 @@ function NumberField({ label, value, min, max, step = 1, unit, onCommit }: {
     <input type="number" aria-label={label} min={min} max={max} step={step} value={text}
       onChange={event => setText(event.target.value)} onBlur={() => {
         const candidate = Number(text)
+        if (candidate === value && text.trim()) { setText(String(value)); return }
         const next = text.trim() && Number.isFinite(candidate)
           ? Math.max(min, Math.min(max, Math.round(candidate / step) * step)) : value
         const rounded = Number(next.toFixed(3))
@@ -142,14 +143,15 @@ function App() {
   const drawer = project.drawers.find(entry => entry.id === project.activeDrawerId) || project.drawers[0]
   const cells = grid(drawer)
   const tray = drawer.trays.find(entry => entry.id === selected)
-  const trayCount = project.drawers.reduce((total, entry) => total + entry.trays.length, 0)
-  const unplaced = project.drawers.reduce((total, entry) => total + entry.trays.filter(item => item.position === null).length, 0)
+  const divider = tray?.dividers ? { layout: trayDividerLayout(tray), limits: dividerLimits(tray, project.stock) } : null
+  const compartmentCount = divider ? divider.layout.columns * divider.layout.rows : 0
+  const { totalTrays: trayCount, baseCount: outputBases, trayCount: outputTrays, unplaced, issue: exportIssue } = cutSelection(project)
   const used = drawer.trays.reduce((total, entry) => total + (entry.position ? entry.widthCells * entry.depthCells : 0), 0)
 
   function changeDrawer(update: (entry: Drawer) => Drawer) {
     setProject(previous => ({ ...previous, drawers: previous.drawers.map(entry => entry.id === drawer.id ? update(entry) : entry) }))
   }
-  function selectTray(next: string) {
+  function selectTray(next: string | null) {
     setSelected(next)
     setNotice('')
   }
@@ -162,9 +164,11 @@ function App() {
     changeDrawer(current => ({ ...current, trays: current.trays.map(item => item.id === trayId ? { ...item, position } : item) }))
     setNotice('')
   }
-  function changeTray(update: Partial<Tray>) {
+  function changeTray({ heightU, ...update }: Partial<Omit<Tray, keyof TrayHeight>> & { heightU?: number }) {
     if (!tray) return false
-    const revised = { ...tray, ...update }
+    const revised: Tray = heightU === undefined
+      ? { ...tray, ...update }
+      : { ...tray, ...update, heightU, heightMm: undefined }
     if (revised.position && !canPlace(drawer, revised, revised.position)) {
       setNotice('This change needs more space. Move the tray to an open area first.')
       return false
@@ -176,8 +180,10 @@ function App() {
   function addTray(copy?: Tray) {
     if (trayCount >= MAX_TRAYS) return
     const name = copy ? `${copy.name} copy` : `Tray ${drawer.trays.length + 1}`
-    const next: Tray = { widthCells: 1, depthCells: 1, heightMm: 30, rotation: 0, ...copy, name, id: id('tray'),
-      color: colorFor(project), position: null }
+    const next: Tray = {
+      ...(copy ?? { widthCells: 1, depthCells: 1, heightU: 5, rotation: 0 }),
+      name, id: id('tray'), color: colorFor(project), position: null,
+    }
     next.position = firstPosition(drawer, next)
     changeDrawer(current => ({ ...current, trays: [...current.trays, next] }))
     setSelected(next.id)
@@ -245,7 +251,7 @@ function App() {
   return <>
     <header className="site-header">
       <div className="header-inner">
-        <div className="wordmark"><span className="brand-icon"><Layers3 size={23} strokeWidth={2.25} /></span><span>PlyFinity<span className="brand-period">.</span></span></div>
+        <h1 className="wordmark"><span className="brand-icon"><Layers3 size={23} strokeWidth={2.25} aria-hidden="true" /></span><span>PlyFinity<span className="brand-period" aria-hidden="true">.</span></span></h1>
         <div className="header-actions">
           <button className="help-button" aria-label="Help" onClick={() => setHelp(true)}><CircleHelp size={17} /> <span>Help</span></button>
           {paidEnabled && <button className="secondary" onClick={() => void listPurchases()}>Purchases</button>}
@@ -259,29 +265,35 @@ function App() {
     </header>
 
     <main className="workspace">
-      <section className="page-heading">
-        <div><p className="eyebrow"><Grid2X2 size={14} /> GRIDFINITY WORKSHOP</p><h1>Drawer planner</h1>
-          <p className="subtitle">Arrange Gridfinity trays and combine cuts across plywood sheets.</p></div>
+      <div className="project-toolbar">
+        <div className="project-tabs" role="group" aria-label="Drawers">
+          {project.drawers.map(entry => <button key={entry.id} className={entry.id === drawer.id ? 'active' : ''}
+            aria-pressed={entry.id === drawer.id} onClick={() => {
+              setProject(previous => ({ ...previous, activeDrawerId: entry.id })); setSelected(null); setNotice('')
+            }}><Layers3 size={16} /> <span className="drawer-tab-name" title={entry.name}>{entry.name}</span></button>)}
+          <button className="add-drawer" disabled={project.drawers.length >= MAX_BASES} onClick={() => {
+            let ordinal = project.drawers.length + 1
+            while (project.drawers.some(entry => entry.name === `Drawer ${ordinal}`)) ordinal++
+            const entry = newDrawer(ordinal)
+            setProject(previous => ({ ...previous, activeDrawerId: entry.id, drawers: [...previous.drawers, entry] }))
+            setSelected(null); setNotice('')
+          }}><Plus size={17} /> Add drawer</button>
+        </div>
         <span className="save-state"><span />{storage}</span>
-      </section>
-
-      <div className="project-tabs" aria-label="Drawers">
-        {project.drawers.map(entry => <button key={entry.id} className={entry.id === drawer.id ? 'active' : ''}
-          aria-pressed={entry.id === drawer.id} onClick={() => {
-            setProject(previous => ({ ...previous, activeDrawerId: entry.id })); setSelected(null); setNotice('')
-          }}><Layers3 size={16} /> {entry.name}</button>)}
-        <button className="add-drawer" disabled={project.drawers.length >= MAX_BASES} onClick={() => {
-          const ordinal = Math.max(...project.drawers.map(entry => Number(entry.name.replace('Drawer ', '')))) + 1
-          const entry = newDrawer(ordinal)
-          setProject(previous => ({ ...previous, activeDrawerId: entry.id, drawers: [...previous.drawers, entry] }))
-          setSelected(null); setNotice('')
-        }}><Plus size={17} /> Add drawer</button>
       </div>
 
       <div className="work-area">
         <aside className="sidebar" aria-label="Project settings and trays">
           <section className="sidebar-section">
             <div className="section-title"><span className="section-icon"><Layers3 size={17} /></span><h2>Baseplate</h2>
+              <label className="check-setting base-output">
+                <input type="checkbox" aria-label="Output baseplate" checked={isOutputEnabled(drawer)} onChange={event => {
+                  const output = event.target.checked
+                  changeDrawer(entry => ({ ...entry, output }))
+                  setNotice('')
+                }} />
+                <span>Output</span>
+              </label>
               {project.drawers.length > 1 && <button className="icon-button remove-drawer" aria-label="Remove drawer" onClick={() => {
                 if (drawer.trays.length && !window.confirm('Remove this drawer and its trays?')) return
                 setProject(previous => {
@@ -291,6 +303,18 @@ function App() {
                 setSelected(null)
               }}><Trash2 size={15} /></button>}
             </div>
+            <label className="number-field name-field">
+              <span>Drawer name</span>
+              <input key={drawer.id} type="text" defaultValue={drawer.name} maxLength={40} disabled={!ready}
+                onBlur={event => {
+                  const name = event.currentTarget.value.trim() || drawer.name
+                  event.currentTarget.value = name
+                  if (name !== drawer.name) changeDrawer(entry => ({ ...entry, name }))
+                }}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur()
+                }} />
+            </label>
             <div className="field-row">
               <NumberField label="Width" value={drawer.widthMm} min={42} max={1008} unit="mm"
                 onCommit={value => changeDrawer(entry => resizeDrawer(entry, { widthMm: value }))} />
@@ -298,6 +322,24 @@ function App() {
                 onCommit={value => changeDrawer(entry => resizeDrawer(entry, { depthMm: value }))} />
             </div>
             <div className="grid-tag"><Grid2X2 size={14} /> {cells.width} × {cells.depth} cells <span>·</span> {PITCH} mm pitch</div>
+            <div className="base-options">
+              <label className="number-field">
+                <span>Base type</span>
+                <select value={drawer.baseType ?? 'standard'} onChange={event => {
+                  const baseType = event.target.value as BaseType
+                  changeDrawer(entry => ({ ...entry, baseType }))
+                }}>
+                  {BASE_TYPES.map(type => <option key={type} value={type}>{type === 'refined' ? 'Refined' : 'Standard'}</option>)}
+                </select>
+              </label>
+              <label className="check-setting">
+                <input type="checkbox" checked={drawer.cutPads ?? false} onChange={event => {
+                  const cutPads = event.target.checked
+                  changeDrawer(entry => ({ ...entry, cutPads }))
+                }} />
+                <span>Cut pads</span>
+              </label>
+            </div>
           </section>
 
           <section className="sidebar-section stock-section">
@@ -322,20 +364,49 @@ function App() {
             </div>
             {drawer.trays.length === 0 && <p className="empty-trays">Add a tray to start arranging this drawer.</p>}
             <ul className="tray-list">{drawer.trays.map(entry => <li key={entry.id}>
-              <button className={`tray-list-button ${entry.id === selected ? 'selected' : ''}`} aria-pressed={entry.id === selected}
-                onClick={() => selectTray(entry.id)}>
-                <span className="tray-swatch" style={{ '--tray': entry.color } as CSSProperties}><BoxIcon size={15} /></span>
-                <span className="tray-name">{entry.name}<small>{entry.widthCells} × {entry.depthCells} cells · {entry.heightMm} mm{!entry.position && ' · Unplaced'}</small></span>
-                <ChevronDown size={15} className={entry.id === selected ? 'flipped' : ''} />
-              </button>
+              <div className="tray-list-row">
+                <button className={`tray-list-button ${entry.id === selected ? 'selected' : ''}`} aria-expanded={entry.id === selected}
+                  onClick={() => selectTray(entry.id === selected ? null : entry.id)}>
+                  <span className="tray-swatch" style={{ '--tray': entry.color } as CSSProperties}><BoxIcon size={15} /></span>
+                  <span className="tray-name">{entry.name}<small>{entry.widthCells} × {entry.depthCells} cells · {Number(trayHeightInU(entry, project.stock.thicknessMm).toFixed(2))} U{!entry.position && ' · Unplaced'}</small></span>
+                  <ChevronDown size={15} className={entry.id === selected ? 'flipped' : ''} />
+                </button>
+                <label className="check-setting tray-output">
+                  <input type="checkbox" aria-label={`Output tray ${entry.name}`} checked={isOutputEnabled(entry)} onChange={event => {
+                    const output = event.target.checked
+                    changeDrawer(current => ({
+                      ...current, trays: current.trays.map(item => item.id === entry.id ? { ...item, output } : item),
+                    }))
+                    setNotice('')
+                  }} />
+                  <span>Output</span>
+                </label>
+              </div>
               {entry.id === tray?.id && <div className="tray-inspector">
                 <label className="number-field name-field"><span>Tray name</span><input value={tray.name} maxLength={40}
                   onChange={event => changeTray({ name: event.target.value })} /></label>
                 <div className="field-row three-fields">
                   <NumberField label="Columns" value={tray.widthCells} min={1} max={12} onCommit={value => changeTray({ widthCells: value })} />
                   <NumberField label="Rows" value={tray.depthCells} min={1} max={12} onCommit={value => changeTray({ depthCells: value })} />
-                  <NumberField label="Height" value={tray.heightMm} min={15} max={150} unit="mm" onCommit={value => changeTray({ heightMm: value })} />
+                  <NumberField label="Height" value={Number(trayHeightInU(tray, project.stock.thicknessMm).toFixed(2))}
+                    min={MIN_HEIGHT_U} max={MAX_HEIGHT_U} unit="U" onCommit={heightU => changeTray({ heightU })} />
                 </div>
+                <label className="check-setting divider-setting">
+                  <input type="checkbox" aria-label="Dividers" checked={tray.dividers === true}
+                    aria-describedby={tray.dividers ? `${tray.id}-compartments` : undefined}
+                    onChange={event => changeTray({ dividers: event.target.checked })} />
+                  <span>Dividers</span>
+                  {divider && <small id={`${tray.id}-compartments`}>{compartmentCount} {compartmentCount === 1 ? 'compartment' : 'compartments'}</small>}
+                </label>
+                {divider && <div className="field-row divider-fields">
+                  <NumberField label="Divider columns" value={divider.layout.columns} min={1} max={divider.limits.columns}
+                    onCommit={columns => changeTray({ dividerLayout: { ...divider.layout, columns } })} />
+                  <NumberField label="Divider rows" value={divider.layout.rows} min={1} max={divider.limits.rows}
+                    onCommit={rows => changeTray({ dividerLayout: { ...divider.layout, rows } })} />
+                  {!dividerLayoutFits(tray, project.stock) && <p className="divider-limit">
+                    This tray and stock support up to {divider.limits.columns} columns and {divider.limits.rows} rows.
+                  </p>}
+                </div>}
                 <div className="tray-tools">
                   <button className="icon-button" aria-label="Rotate tray 90 degrees" title="Rotate 90°" onClick={() => changeTray({ rotation: tray.rotation === 0 ? 90 : 0 })}><RotateCw size={17} /></button>
                   {tray.position ? <div className="nudge" aria-label="Move tray one cell">
@@ -393,16 +464,20 @@ function App() {
 
       <section className="export-bar" aria-label="Cut job">
         <div className="export-title"><span className="section-icon"><Layers3 size={19} /></span><div><h2>Cut job</h2>
-          <p>{project.drawers.length} {project.drawers.length === 1 ? 'baseplate' : 'baseplates'} · {trayCount} {trayCount === 1 ? 'tray' : 'trays'}{unplaced ? ` · ${unplaced} unplaced` : ''}</p></div></div>
+          <p aria-live="polite">{outputBases} {outputBases === 1 ? 'baseplate' : 'baseplates'} · {outputTrays} {outputTrays === 1 ? 'tray' : 'trays'}{unplaced ? ` · ${unplaced} unplaced` : ''}</p></div></div>
         <div className="export-actions">
-          {paidEnabled && <button className="secondary" disabled={busy || !!unplaced} onClick={() => void checkout()}>Buy DXF</button>}
-          <button className="primary" disabled={!ready || busy || !!unplaced} onClick={() => void createSheets()}>
+          <button className="secondary" disabled={!ready || !!exportIssue} onClick={() =>
+            download(new Blob([jobYaml(project)], { type: 'application/yaml' }), 'plyfinity-cut-job.yaml')}>
+            <FileDown size={17} /> Download YAML
+          </button>
+          {paidEnabled && <button className="secondary" disabled={!ready || busy || !!exportIssue} onClick={() => void checkout()}>Buy DXF</button>}
+          <button className="primary" disabled={!ready || busy || !!exportIssue} onClick={() => void createSheets()}>
             {busy ? <LoaderCircle size={18} className="spinner" /> : <ArrowDownToLine size={18} />}
             {busy ? 'Generating sheets…' : 'Generate cut sheets'}
           </button>
         </div>
       </section>
-      <p className="notice" role="status">{notice || (unplaced > 0 ? 'Place or remove all unplaced trays before exporting.' : '')}</p>
+      <p className="notice" role="status">{notice || exportIssue}</p>
       <Advertising />
     </main>
 
@@ -411,7 +486,9 @@ function App() {
       onCancel={event => { event.preventDefault(); setHelp(false) }}>
       <div className="dialog-top"><h2>Using the planner</h2><button className="icon-button" onClick={() => setHelp(false)} aria-label="Close help"><X size={20} /></button></div>
       <div className="help-copy"><p>Enter your drawer’s inside dimensions and your usable stock panel size. Set material thickness and burn under Stock panel.</p>
-        <p>Select a tray in the list or on the layout. Use the arrow controls or drag it to move one or more cells. Focus the preview to use arrow keys and press R to rotate.</p>
+        <p>Choose Refined to add a backing layer. Enable Cut pads to cut the drawer’s tray feet from the grid openings.</p>
+        <p>Set tray height in Gridfinity units. One U is {HEIGHT_UNIT_MM} mm and includes the tray feet. Select a tray in the list or on the layout, then drag it or use the arrow controls. Focus the preview to use arrow keys and press R to rotate.</p>
+        <p>Use Output to choose what goes into the next cut job. Skipped items stay in the layout.</p>
         <p>Generate cut sheets to combine every drawer in this project into one ZIP. SVG sheets use millimetres at 1:1 scale.</p>
         {import.meta.env.VITE_ENGINE_SOURCE_URL && <p><a href={import.meta.env.VITE_ENGINE_SOURCE_URL} target="_blank" rel="noreferrer">Fabrication engine source</a></p>}
       </div>

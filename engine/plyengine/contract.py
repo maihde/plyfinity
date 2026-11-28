@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import json
+import math
 import re
 from pathlib import Path
 
@@ -82,18 +83,32 @@ def validate_dimensions(job):
     if min(stock["widthMm"], stock["depthMm"]) - 2 * stock["edgeClearanceMm"] < 42:
         raise JobError("invalid_dimensions", "Edge clearance must leave at least 42 mm in both sheet dimensions.")
     ids = set()
-    tray_count, cell_count = 0, 0
+    base_count, tray_count, cell_count = 0, 0, 0
     for base in job["bases"]:
         cols, rows = base["widthMm"] // PITCH, base["depthMm"] // PITCH
-        cell_count += cols * rows
-        tray_count += len(base["trays"])
+        if base.get("output", True):
+            base_count += 1
+            cell_count += cols * rows
         for item in (base, *base["trays"]):
             if item["id"] in ids:
                 raise JobError("invalid_dimensions", f"Duplicate part ID {item['id']}.", part_id=item["id"])
             ids.add(item["id"])
         for tray in base["trays"]:
+            if not tray.get("output", True):
+                continue
+            tray_count += 1
             cell_count += tray["widthCells"] * tray["depthCells"]
             if any(a > b for a, b in zip(sorted((tray["widthCells"], tray["depthCells"])), sorted((cols, rows)))):
                 raise JobError("invalid_dimensions", f"Tray {tray['id']} is larger than its drawer grid.", part_id=tray["id"])
+            layout = tray.get("dividerLayout")
+            if tray.get("dividers") and layout:
+                thickness = stock["thicknessMm"]
+                section = thickness + max(0.75 * thickness, 4 * stock["burnMm"])
+                if any(layout[axis] >= math.ceil((tray[size] * PITCH - 0.75 - thickness) / section)
+                       for axis, size in (("columns", "widthCells"), ("rows", "depthCells"))):
+                    raise JobError("invalid_dimensions", f"Reduce the divider columns or rows for tray {tray['id']}. "
+                                   "The compartments are too narrow for this stock.", part_id=tray["id"])
+    if not base_count and not tray_count:
+        raise JobError("empty_job", "Turn on Output for at least one baseplate or tray.")
     if tray_count > 48 or cell_count > 1800:
         raise JobError("job_too_large", "A job supports up to 48 trays and 1,800 base and tray cells.", 413)

@@ -51,18 +51,31 @@ def generator_entries(job):
     joint_reserve = 2 * (0.3 * stock["thicknessMm"] + stock["burnMm"])
     sources = []
     for base in job["bases"]:
-        width, depth = base["widthMm"], base["depthMm"]
-        args = {"size_x": width, "size_y": depth, "x": 0, "y": 0, "h": 0,
-                "base_type": "standard", "panel_edge": "D", "cut_pads": 0}
-        fits = any(w + 2 * stock["burnMm"] <= usable[0] and d + 2 * stock["burnMm"] <= usable[1]
-                   for w, d in ((width, depth), (depth, width)))
-        if not fits:
-            args.update(panel_x=max(1, math.floor(usable[0] - joint_reserve)),
-                        panel_y=max(1, math.floor(usable[1] - joint_reserve)))
-        sources.append(("GridfinityBase", args, {"baseId": base["id"]}))
+        cut_pads = base.get("cutPads", False)
+        if base.get("output", True):
+            width, depth = base["widthMm"], base["depthMm"]
+            args = {"size_x": width, "size_y": depth, "x": 0, "y": 0, "h": 0,
+                    "base_type": base.get("baseType", "standard"), "panel_edge": "D", "cut_pads": cut_pads}
+            fits = any(w + 2 * stock["burnMm"] <= usable[0] and d + 2 * stock["burnMm"] <= usable[1]
+                       for w, d in ((width, depth), (depth, width)))
+            if not fits:
+                args.update(panel_x=max(1, math.floor(usable[0] - joint_reserve)),
+                            panel_y=max(1, math.floor(usable[1] - joint_reserve)))
+            sources.append(("GridfinityBase", args, {"baseId": base["id"]}))
         for tray in base["trays"]:
-            args = {"nx": tray["widthCells"], "ny": tray["depthCells"], "h": tray["heightMm"],
-                    "countx": 1, "county": 1, "gen_pads": 1, "cut_pads_mag_diameter": 0,
+            if not tray.get("output", True):
+                continue
+            height = f"{tray['heightU']}u" if "heightU" in tray else tray["heightMm"]
+            columns, rows = 1, 1
+            if tray.get("dividers"):
+                if layout := tray.get("dividerLayout"):
+                    columns, rows = int(layout["columns"]), int(layout["rows"])
+                else:
+                    columns, rows = tray["widthCells"], tray["depthCells"]
+                    if columns == rows == 1:
+                        columns = 2
+            args = {"nx": tray["widthCells"], "ny": tray["depthCells"], "h": height,
+                    "countx": columns, "county": rows, "gen_pads": not cut_pads, "cut_pads_mag_diameter": 0,
                     "stacking": 0, "layout": "__GENERATE__"}
             sources.append(("GridfinityTrayLayout", args, {"baseId": base["id"], "trayId": tray["id"]}))
     return sources
