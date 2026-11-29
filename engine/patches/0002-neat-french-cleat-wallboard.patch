@@ -1,0 +1,95 @@
+diff --git a/boxes/generators/neatfrenchcleatwallboard.py b/boxes/generators/neatfrenchcleatwallboard.py
+new file mode 100644
+index 0000000..809e5d6
+--- /dev/null
++++ b/boxes/generators/neatfrenchcleatwallboard.py
+@@ -0,0 +1,89 @@
++# SPDX-License-Identifier: GPL-3.0-or-later
++import math
++
++from boxes import Boxes
++
++
++class NeatFrenchCleatWallboard(Boxes):
++    """Wallboard for a 45° French cleat rail system with 144 mm row spacing."""
++
++    ui_group = "WallMounted"
++
++    hook_seats = (30, 174)
++    finger_width = 6
++    side_depth = 18
++    brace_depth = 6
++
++    def __init__(self):
++        super().__init__()
++        self.buildArgParser(x=150, y=282)
++        self.argparser.set_defaults(thickness=6)
++        self.argparser.add_argument(
++            "--cleat_count", type=int, choices=(1, 2),
++            help="Hook rows (default: one for 282 mm, two for taller boards)",
++        )
++
++    def finger_edge(self, length, starts, base, tip):
++        """Return (across, along) points for one side of a matched finger joint."""
++        points = [(base, 0)] if starts[0] else []
++        for start in starts:
++            end = start + self.finger_width
++            if start > 0:
++                points.append((base, start))
++            points.extend(((tip, start), (tip, end)))
++            if end < length:
++                points.append((base, end))
++        if points[-1][1] < length:
++            points.append((base, length))
++        return points
++
++    def draw_profile(self, points, move, label):
++        # Profile coordinates use distance down from the top. Boxes.py draws
++        # in y-up order and applies outer burn to counterclockwise outlines.
++        points = [(x, -y) for x, y in points]
++        segments = list(zip(points, points[1:] + points[:1]))
++        if sum(x * b - y * a for (x, y), (a, b) in segments) < 0:
++            points.reverse()
++            segments = list(zip(points, points[1:] + points[:1]))
++        directions = [math.degrees(math.atan2(b - y, a - x)) for (x, y), (a, b) in segments]
++        borders = []
++        for ((x, y), (a, b)), start, end in zip(segments, directions, directions[1:] + directions[:1]):
++            borders.extend((math.hypot(a - x, b - y), (end - start + 180) % 360 - 180))
++        self.polygonWall(borders, edge="e", correct_corners=False, move=move, label=label)
++
++    def render(self):
++        width, height, stock = self.x, self.y, self.thickness
++        if width not in range(54, 487, 24) or height not in (282, 390, 462):
++            raise ValueError("Choose a supported wallboard width and height.")
++        if stock not in (3, 6):
++            raise ValueError("Use 3 mm or 6 mm stock.")
++        rows = self.cleat_count or (1 if height == 282 else 2)
++        if height != 282 and rows != 2:
++            raise ValueError("390 mm and 462 mm wallboards require two hook rows.")
++
++        pitch = 2 * self.finger_width
++        side_starts = range(0, int(height), pitch)
++        brace_width = width - 2 * stock
++        # Leave full material at the corners where the braces meet the sides.
++        brace_starts = [start - stock for start in range(pitch, int(width) - pitch, pitch)]
++
++        left = self.finger_edge(height, side_starts, 0, stock)
++        right = [(width - x, y) for x, y in left]
++        top = [(stock + along, depth) for depth, along in self.finger_edge(brace_width, brace_starts, 0, stock)]
++        bottom = [(x, height - y) for x, y in top]
++        panel = [*bottom[:-1], *reversed(right[1:]), *reversed(top[1:]), *left[:-1]]
++        self.draw_profile(panel, "right", "Back panel")
++        rear_web = 12
++        rear = [(rear_web, 0)]
++        for seat in self.hook_seats[:rows]:
++            top, tip = seat - 24, seat + 10
++            rear.extend(((rear_web, top), (0, top), (0, tip), (2, tip), (rear_web, seat)))
++        rear.append((rear_web, height))
++        side = [*self.finger_edge(height, side_starts, self.side_depth, self.side_depth + stock), *reversed(rear)]
++        self.draw_profile(side, "right", "Left side")
++        self.draw_profile(side, "right mirror", "Right side")
++
++        brace = [*self.finger_edge(brace_width, brace_starts, self.brace_depth, self.brace_depth + stock),
++                 (0, brace_width), (0, 0)]
++        self.draw_profile(brace, "right", "Top brace")
++        self.draw_profile(brace, "right", "Bottom brace")

@@ -5,7 +5,9 @@ import { getAuth, type DecodedIdToken } from 'firebase-admin/auth'
 import { getFirestore } from 'firebase-admin/firestore'
 import { createEngine, type Engine } from './engine'
 import { ExportRateLimitError, reserveExport } from './export-quota'
-import { ApiError, parseJob } from './job'
+import { ApiError, parseJob, parseWallboardJob } from './job'
+import type { CutJob } from '../shared/job'
+import type { WallboardCutJob } from '../shared/wallboard'
 import { addPurchases } from './purchases'
 
 const maxBody = 64 * 1024
@@ -53,26 +55,37 @@ export function makeServer(engine: Engine, env: NodeJS.ProcessEnv) {
   }
 
   const yamlBody = express.raw({ type: 'application/yaml', limit: maxBody, inflate: false })
-  function jobFrom(request: Request) {
+  function yamlFrom(request: Request): Buffer {
     if (!Buffer.isBuffer(request.body)) throw new ApiError(415, 'invalid_content_type', 'Send an application/yaml job.')
-    return parseJob(request.body)
+    return request.body
   }
 
-  app.get('/api/healthz', (_, response) => { response.json({ status: 'ready' }) })
-  app.post('/api/v1/cut-jobs', yamlBody, async (request, response) => {
-    const job = jobFrom(request)
+  function jobFrom(request: Request) {
+    return parseJob(yamlFrom(request))
+  }
+
+  async function exportSvg(request: Request, response: Response, job: CutJob | WallboardCutJob, filename: string) {
     await verifyExport(request)
     if (exportQuotas) await reserveExport(exportQuotas, await verifyUser(request))
     const started = Date.now()
     try {
       const result = await engine.generate(job, 'svg', AbortSignal.timeout(29_000))
       console.info(JSON.stringify({ event: 'svg_export', durationMs: Date.now() - started, result: 'ok' }))
-      response.attachment('plyfinity-cut-sheets.zip').type('application/zip').send(result)
+      response.attachment(filename).type('application/zip').send(result)
     } catch (error) {
       console.info(JSON.stringify({ event: 'svg_export', durationMs: Date.now() - started,
         result: error instanceof ApiError ? error.code : 'failed' }))
       throw error
     }
+  }
+
+  app.get('/api/healthz', (_, response) => { response.json({ status: 'ready' }) })
+  app.post('/api/v1/cut-jobs', yamlBody, async (request, response) => {
+    await exportSvg(request, response, jobFrom(request), 'plyfinity-cut-sheets.zip')
+  })
+  app.post('/api/v1/wallboard-cut-jobs', yamlBody, async (request, response) => {
+    const job = parseWallboardJob(yamlFrom(request))
+    await exportSvg(request, response, job, 'plyfinity-wallboard-cut-sheets.zip')
   })
 
   if (env.PLYFINITY_PAID_DXF === 'true' && firebase) {
@@ -97,6 +110,13 @@ if (process.env.NODE_ENV !== 'test') {
   const local = process.env.PLYFINITY_RUN_MODE === 'local' && !process.env.K_SERVICE
   const engine = createEngine(process.env.PLYFINITY_ENGINE_URL || (local ? 'http://127.0.0.1:8081' : ''), !local)
   const app: Express = makeServer(engine, process.env)
-  app.listen(port, process.env.PLYFINITY_API_HOST || (local ? '127.0.0.1' : '0.0.0.0'),
-    () => console.info(`PlyFinity API listening on ${port}`))
+  const host = process.env.PLYFINITY_API_HOST || (local ? '127.0.0.1' : '0.0.0.0')
+  app.listen(port, host, error => {
+    if (error) {
+      console.error(`Could not start the PlyFinity API on ${host}:${port}. ${error.message}`)
+      process.exitCode = 1
+      return
+    }
+    console.info(`PlyFinity API listening on ${port}`)
+  })
 }

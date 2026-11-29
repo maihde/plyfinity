@@ -27,6 +27,14 @@ h1, h2, p { margin: 0; }
 .account-error { flex-basis: 100%; text-align: right; color: #8a3a24; font-size: .8rem; }
 .wordmark { font-size: 24px; letter-spacing: -.065em; font-weight: 800; color: #24372d; }
 .nav-link { text-decoration: none; }
+.app-picker { position: relative; }
+.app-picker-button { border: 0; padding: 0; background: transparent; white-space: nowrap; }
+.app-picker-button > svg { color: var(--muted); }
+.app-picker-button[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.app-picker-links { position: absolute; z-index: 10; inset-block-start: calc(100% + 7px); inset-inline-start: 0; width: min(15rem, calc(100vw - 36px)); padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); box-shadow: 0 6px 18px #29362d20; }
+.app-picker-links a { display: block; padding: 9px 10px; border-radius: 6px; color: var(--forest); font-size: .88rem; text-decoration: none; }
+.app-picker-links a:hover, .app-picker-links a[aria-current="page"] { background: #e8ece2; }
+.app-picker-links a[aria-current="page"] { font-weight: 700; }
 .brand-icon { border-radius: 10px; background: var(--forest); color: #f9edca; width: 40px; height: 40px; display: grid; place-items: center; }
 .brand-period { color: var(--rust); }
 .primary, .secondary, .help-button, .icon-button, .text-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 8px; font-size: .84rem; font-weight: 650; white-space: nowrap; }
@@ -41,6 +49,22 @@ h1, h2, p { margin: 0; }
 .icon-button { height: 33px; width: 33px; padding: 0; }
 .text-button { padding: 6px; text-decoration: underline; text-underline-offset: 3px; }
 .workspace { max-width: 1460px; padding: 20px clamp(18px, 4vw, 60px) 25px; margin: 0 auto; }
+.app-title { margin-bottom: 12px; font-size: clamp(1.34rem, 2vw, 1.65rem); letter-spacing: -.025em; color: var(--forest); }
+.wallboard-draft-state { display: flex; justify-content: flex-end; margin: 0 0 9px; }
+.wallboard-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.wallboard-select { width: 100%; height: 34px; padding: 0 7px; border: 1px solid #e0e0d3; border-radius: 7px; background: white; color: #25332a; font-family: inherit; font-size: .84rem; font-weight: 660; }
+.wallboard-settings { display: grid; gap: 10px; min-width: 0; border: 0; margin: 0; padding: 0; }
+.wallboard-second-hook { margin-top: 12px; }
+.wallboard-calibration summary { cursor: pointer; color: #555e54; font-size: .81rem; font-weight: 650; }
+.wallboard-calibration .wallboard-fields { margin-top: 8px; }
+.wallboard-view-label { color: #555e54; font-size: .78rem; }
+.wallboard-stage { display: grid; place-items: center; background: #f1f0e8; min-height: 280px; padding: 15px; }
+.wallboard-stage svg { display: block; width: 100%; height: clamp(250px, 48vh, 470px); color: var(--forest); }
+.wallboard-stage text { fill: currentColor; font-size: 13px; font-weight: 650; }
+.wallboard-outline { fill: #e9cc9f; stroke: #745232; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.wallboard-dimensions { fill: none; stroke: currentColor; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.wallboard-hook-guide { fill: var(--forest); stroke: var(--forest); }
+.wallboard-hook-guide line { stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
 .project-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
 .save-state { color: var(--muted); display: flex; align-items: center; gap: 7px; margin-inline-start: auto; font-size: .76rem; white-space: nowrap; font-weight: 600; }
 .save-state span, .live-marker { height: 7px; width: 7px; border-radius: 50%; background: #779076; }
@@ -186,6 +210,7 @@ dialog::backdrop { background: #111d18ad; }
   .work-area { grid-template-columns: 1fr; }
   .sidebar { display: contents; }
   .sidebar-section, .sidebar-section:last-child { order: 1; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+  .wallboard-work-area .wallboard-preview { order: 2; }
   .view-panel { order: 2; }
   .sidebar-section.tray-section { order: 3; }
   .export-bar { flex-wrap: wrap; }

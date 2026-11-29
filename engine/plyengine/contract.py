@@ -14,6 +14,8 @@ MAX_BODY = 64 * 1024
 MAX_ARCHIVE = 12 * 1024 * 1024
 PITCH = 42
 VALIDATOR = Draft7Validator(json.loads((ROOT / "contract/cut-job-v1.schema.json").read_text()))
+WALLBOARD_KIND = "neat-french-cleat-wallboard"
+WALLBOARD_VALIDATOR = Draft7Validator(json.loads((ROOT / "contract/wallboard-cut-job-v1.schema.json").read_text()))
 
 
 class JobError(Exception):
@@ -70,12 +72,28 @@ def read_job(body: bytes):
     except (UnicodeError, ValueError, yaml.YAMLError, RecursionError) as exc:
         raise JobError("invalid_yaml", "Use a single YAML document with unique keys and plain values.", 400) from exc
 
-    error = next(VALIDATOR.iter_errors(result), None)
+    wallboard = isinstance(result, dict) and result.get("kind") == WALLBOARD_KIND
+    validator = WALLBOARD_VALIDATOR if wallboard else VALIDATOR
+    error = next(validator.iter_errors(result), None)
     if error:
         field = ".".join(str(segment) for segment in error.path)
         raise JobError("invalid_dimensions", f"Invalid job field {field or 'job'}: {error.message}")
-    validate_dimensions(result)
+    if wallboard:
+        validate_wallboard(result)
+    else:
+        validate_dimensions(result)
     return result
+
+
+def validate_wallboard(job):
+    stock, board = job["stock"], job["board"]
+    allowance = 2 * (stock["edgeClearanceMm"] + stock["burnMm"])
+    width = math.ceil(board["widthMm"] + allowance)
+    height = math.ceil(board["heightMm"] + allowance)
+    if not any(w <= stock["widthMm"] and h <= stock["depthMm"] for w, h in ((width, height), (height, width))):
+        raise JobError("oversized_part",
+                       f"The back panel needs at least {width} × {height} mm stock (either orientation), including clearance and burn.",
+                       part_id=f"{board['id']}-back-panel")
 
 
 def validate_dimensions(job):

@@ -14,10 +14,11 @@ export type CutBase = {
 }
 export type CutJob = { version: 1; stock: Stock; bases: CutBase[] }
 
-export type Sheet = { file: string; number: number; parts: { id: string; baseId: string; trayId?: string }[] }
-export type Manifest = {
+export type GridfinityPart = { id: string; baseId: string; trayId?: string }
+export type Sheet<Part = GridfinityPart> = { file: string; number: number; parts: Part[] }
+export type Manifest<Part = GridfinityPart> = {
   version: 1; engineRevision: string; boxesRevision: string; stock: Stock
-  sheets: Sheet[]; areaUtilization: number
+  sheets: Sheet<Part>[]; areaUtilization: number
 }
 
 export const PITCH = 42

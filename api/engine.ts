@@ -1,5 +1,6 @@
 import { GoogleAuth } from 'google-auth-library'
 import type { CutJob } from '../shared/job'
+import type { WallboardCutJob } from '../shared/wallboard'
 import { ApiError, engineYaml } from './job'
 
 const MAX_ARCHIVE = 12 * 1024 * 1024
@@ -39,7 +40,7 @@ export function createEngine(url: string, useIam: boolean) {
   }
 
   return {
-    async generate(job: CutJob, format: 'svg' | 'dxf', signal?: AbortSignal) {
+    async generate(job: CutJob | WallboardCutJob, format: 'svg' | 'dxf', signal?: AbortSignal) {
       const response = await request(`/v1/cut-jobs?format=${format}`, {
         method: 'POST', headers: { 'Content-Type': 'application/yaml' }, body: engineYaml(job), signal,
       })

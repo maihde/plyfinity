@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PlyFinity WallboardCutJobV1",
+  "type": "object",
+  "required": ["version", "kind", "stock", "board"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "kind": { "const": "neat-french-cleat-wallboard" },
+    "stock": {
+      "type": "object",
+      "required": ["widthMm", "depthMm", "thicknessMm", "burnMm", "edgeClearanceMm", "partSpacingMm"],
+      "additionalProperties": false,
+      "properties": {
+        "widthMm": { "type": "integer", "minimum": 46, "maximum": 1500 },
+        "depthMm": { "type": "integer", "minimum": 46, "maximum": 1500 },
+        "thicknessMm": { "enum": [3, 6] },
+        "burnMm": { "type": "number", "minimum": 0, "maximum": 0.5 },
+        "edgeClearanceMm": { "type": "number", "minimum": 0, "maximum": 50 },
+        "partSpacingMm": { "type": "number", "minimum": 0.5, "maximum": 30 }
+      }
+    },
+    "board": {
+      "type": "object",
+      "required": ["id", "widthMm", "heightMm", "cleatCount"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$" },
+        "widthMm": {
+          "type": "integer",
+          "enum": [54, 78, 102, 126, 150, 174, 198, 222, 246, 270, 294, 318, 342, 366, 390, 414, 438, 462, 486]
+        },
+        "heightMm": { "enum": [282, 390, 462] },
+        "cleatCount": { "enum": [1, 2] }
+      },
+      "if": { "properties": { "heightMm": { "enum": [390, 462] } } },
+      "then": { "properties": { "cleatCount": { "const": 2 } } }
+    }
+  }
+}

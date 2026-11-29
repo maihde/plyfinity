@@ -1,4 +1,5 @@
 import { stringify } from 'yaml'
+import { readDraft, writeDraft } from './drafts'
 import { dividerLayoutFits, HEIGHT_UNIT_MM, isOutputEnabled, PITCH, type CutBase, type CutJob, type CutTray, type Stock, type TrayHeight } from '../shared/job'
 
 export type Position = { x: number; y: number }
@@ -142,29 +143,11 @@ export function jobYaml(project: Project) {
   return stringify(toCutJob(project), { aliasDuplicateObjects: false })
 }
 
-const database = new Promise<IDBDatabase>((resolve, reject) => {
-  if (typeof indexedDB === 'undefined') { resolve(undefined as never); return }
-  const request = indexedDB.open('plyfinity', 1)
-  request.onupgradeneeded = () => request.result.createObjectStore('projects')
-  request.onsuccess = () => resolve(request.result)
-  request.onerror = () => reject(new Error('Browser draft storage is unavailable.'))
-})
-
 export async function loadDraft() {
-  const db = await database
-  return new Promise<Project | undefined>((resolve, reject) => {
-    const request = db.transaction('projects').objectStore('projects').get('draft')
-    request.onsuccess = () => resolve(request.result?.version === 1 && request.result.drawers?.length ? request.result : undefined)
-    request.onerror = () => reject(request.error)
-  })
+  const saved = await readDraft<Project>('draft')
+  return saved?.version === 1 && saved.drawers?.length ? saved : undefined
 }
 
-export async function saveDraft(project: Project) {
-  const db = await database
-  return new Promise<void>((resolve, reject) => {
-    const transaction = db.transaction('projects', 'readwrite')
-    transaction.objectStore('projects').put(project, 'draft')
-    transaction.oncomplete = () => resolve()
-    transaction.onabort = () => reject(transaction.error)
-  })
+export function saveDraft(project: Project) {
+  return writeDraft('draft', project)
 }

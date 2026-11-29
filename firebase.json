@@ -5,6 +5,7 @@
     "rewrites": [
       { "source": "/api/**", "run": { "serviceId": "plyfinity-api", "region": "us-central1", "pinTag": true } },
       { "source": "/about", "destination": "/about.html" },
+      { "source": "/neat-french-cleat", "destination": "/neat-french-cleat.html" },
       { "source": "**", "destination": "/index.html" }
     ],
     "headers": [

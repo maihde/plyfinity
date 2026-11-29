@@ -15,7 +15,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import yaml
 
-from .contract import JobError, MAX_ARCHIVE, ROOT, read_job
+from .contract import JobError, MAX_ARCHIVE, ROOT, WALLBOARD_KIND, read_job
 
 SVG = "http://www.w3.org/2000/svg"
 ET.register_namespace("", SVG)
@@ -26,6 +26,7 @@ ENGINE_REVISION = os.environ.get("PLYFINITY_ENGINE_REVISION") or hashlib.sha256(
 )).hexdigest()[:16]
 MAX_SHEETS = 75
 MAX_PARTS = 700
+WALLBOARD_PARTS = ("back-panel", "left-side", "right-side", "top-brace", "bottom-brace")
 
 
 def boxes_cli(arguments, cwd, deadline):
@@ -44,6 +45,11 @@ def boxes_cli(arguments, cwd, deadline):
 
 
 def generator_entries(job):
+    if job.get("kind") == WALLBOARD_KIND:
+        board = job["board"]
+        return [("NeatFrenchCleatWallboard", {
+            "x": board["widthMm"], "y": board["heightMm"], "cleat_count": board["cleatCount"],
+        }, {"boardId": board["id"]})]
     stock = job["stock"]
     usable = [extent - 2 * stock["edgeClearanceMm"] for extent in (stock["widthMm"], stock["depthMm"])]
     # Dovetail depth is 0.3 times thickness. Reserve a protrusion and the
@@ -96,25 +102,30 @@ def generate(job, directory, deadline):
     for index, (_, _, source) in enumerate(sources):
         name = f"part_{index}.svg"
         filenames.append(name)
+        owner = source.get("boardId") or source.get("trayId") or source["baseId"]
         try:
             root = ET.parse(directory / name).getroot()
         except (ET.ParseError, OSError) as exc:
-            part_id = source.get("trayId", source["baseId"])
-            raise JobError("generation_failed", f"Boxes.py returned no drawing for {part_id}.", part_id=part_id) from exc
-        index_in_source = 0
-        for group in root.findall(f"{{{SVG}}}g"):
-            index_in_source += 1
+            raise JobError("generation_failed", f"Boxes.py returned no drawing for {owner}.", part_id=owner) from exc
+        drawing_groups = root.findall(f"{{{SVG}}}g")
+        part_roles = WALLBOARD_PARTS if "boardId" in source else None
+        if part_roles and len(drawing_groups) != len(part_roles):
+            raise JobError("invalid_geometry", "Boxes.py returned an unexpected number of wallboard parts.", 502)
+        if not drawing_groups:
+            raise JobError("invalid_geometry", "Boxes.py returned an empty drawing.", 502)
+        for index_in_source, group in enumerate(drawing_groups):
             path_elements = list(group)
             if not path_elements or any(
                 path.tag != f"{{{SVG}}}path" or not path.get("d") or "transform" in path.attrib
                 for path in path_elements
             ):
                 raise JobError("invalid_geometry", "Boxes.py returned unsupported part geometry.", 502)
-            owner = source.get("trayId", source["baseId"])
+            role = part_roles[index_in_source] if part_roles else None
+            part = {**source, "id": f"{owner}-{role or f'p{index_in_source + 1}'}"}
+            if role:
+                part["role"] = role
             key = f"{name}:{group.get('id')}"
-            groups[key] = ({**source, "id": f"{owner}-p{index_in_source}"}, path_elements)
-        if not index_in_source:
-            raise JobError("invalid_geometry", "Boxes.py returned an empty drawing.", 502)
+            groups[key] = (part, path_elements)
     if len(groups) > MAX_PARTS:
         raise JobError("job_too_large", f"A job supports at most {MAX_PARTS} cut parts.", 413)
     return filenames, groups
@@ -194,6 +205,8 @@ def export(job_yaml, output_format="svg"):
     width, height = stock["widthMm"], stock["depthMm"]
     manifest = {"version": 1, "engineRevision": ENGINE_REVISION, "boxesRevision": BOXES_REVISION, "stock": stock,
                 "format": output_format, "sheets": []}
+    if job.get("kind") == WALLBOARD_KIND:
+        manifest["kind"] = WALLBOARD_KIND
     result = io.BytesIO()
     with ZipFile(result, "w") as archive:
         total_area = 0

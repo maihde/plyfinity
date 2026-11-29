@@ -1,0 +1,14 @@
+version: 1
+kind: neat-french-cleat-wallboard
+stock:
+  widthMm: 300
+  depthMm: 300
+  thicknessMm: 3
+  burnMm: 0.1
+  edgeClearanceMm: 3
+  partSpacingMm: 2
+board:
+  id: wallboard-a
+  widthMm: 150
+  heightMm: 282
+  cleatCount: 2

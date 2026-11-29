@@ -8,7 +8,7 @@ import { EXPORT_LIMIT_CODES } from '../../shared/export-limits'
 
 test('arranges, saves and generates real cut sheets for two drawers', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'PlyFinity', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Gridfinity Drawers', exact: true })).toBeVisible()
   await expect(page.getByText('Saved on this device')).toBeVisible()
   const sheetDepth = page.getByRole('spinbutton', { name: 'Sheet depth' })
   await expect(page.getByRole('spinbutton', { name: 'Sheet width' })).toHaveValue('300')

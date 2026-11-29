@@ -2,12 +2,37 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { Raycaster, Vector3 } from 'three'
-import { ApiError, engineYaml, parseJob } from '../api/job'
+import { ApiError, engineYaml, parseJob, parseWallboardJob } from '../api/job'
 import { nextStatus } from '../api/payment-state'
 import { baseplateMeshes } from '../web/baseplate'
 import { canPlace, cutSelection, footprint, makeProject, resizeDrawer, toCutJob, trayCompartments, trayDividerLayout, trayHeightInU, trayWallHeight } from '../web/project'
 
 const yaml = readFileSync('engine/fixtures/mixed-drawers.yaml', 'utf8')
+const wallboardYaml = readFileSync('engine/fixtures/wallboard.yaml', 'utf8')
+
+test('wallboard jobs accept both stock thicknesses and require taller stock or rotation', () => {
+  const job = parseWallboardJob(Buffer.from(wallboardYaml))
+  assert.equal(job.stock.thicknessMm, 3)
+  assert.deepEqual(parseWallboardJob(Buffer.from(engineYaml(job))), job)
+  const taller = wallboardYaml.replace('heightMm: 282', 'heightMm: 462').replace('thicknessMm: 3', 'thicknessMm: 6')
+  assert.throws(() => parseWallboardJob(Buffer.from(taller)), (error: unknown) =>
+    error instanceof ApiError && error.code === 'oversized_part' && error.partId === 'wallboard-a-back-panel' &&
+    error.message.includes('157 × 469 mm'))
+  assert.equal(parseWallboardJob(Buffer.from(taller.replace('widthMm: 300', 'widthMm: 469'))).stock.thicknessMm, 6)
+})
+
+test('wallboard YAML rejects unbounded generator settings, dimensions, and unsafe syntax', () => {
+  for (const input of [
+    wallboardYaml + '\nbox_type: GridfinityBase',
+    wallboardYaml.replace('thicknessMm: 3', 'thicknessMm: 3.5'),
+    wallboardYaml.replace('widthMm: 150', 'widthMm: 156'),
+    wallboardYaml.replace('heightMm: 282', 'heightMm: 390').replace('cleatCount: 2', 'cleatCount: 1'),
+    yaml,
+  ]) assert.throws(() => parseWallboardJob(Buffer.from(input)), /Invalid job field/)
+  assert.throws(() => parseWallboardJob(Buffer.from(wallboardYaml.replace('version: 1', 'version: &version 1'))),
+    (error: unknown) => error instanceof ApiError && error.code === 'invalid_yaml')
+  assert.throws(() => parseJob(Buffer.from(wallboardYaml)), /Invalid job field/)
+})
 
 test('baseplate meshes leave the openings clear at the correct layer heights', () => {
   const drawer = { ...makeProject(false).drawers[0], widthMm: 85, depthMm: 43 }

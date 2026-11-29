@@ -9,7 +9,7 @@ from .fabricate import export
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Generate Gridfinity plywood cuts using Boxes.py.")
+    parser = argparse.ArgumentParser(description="Generate plywood cuts using Boxes.py.")
     parser.add_argument("job", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--format", choices=("svg", "dxf"), default="svg")

@@ -6,12 +6,13 @@ export default defineConfig({
   plugins: [react()],
   build: {
     rollupOptions: {
-      input: [resolve(import.meta.dirname, 'index.html'), resolve(import.meta.dirname, 'about.html')],
+      input: ['index.html', 'about.html', 'neat-french-cleat.html'].map(page => resolve(import.meta.dirname, page)),
     },
   },
   server: {
     port: 5173,
     strictPort: true,
+    watch: { ignored: ['**/.local/**', '**/test-results/**'] },
     proxy: { '/api': process.env.PLYFINITY_API_URL || 'http://127.0.0.1:8080' },
   },
 })

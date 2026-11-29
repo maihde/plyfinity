@@ -1,6 +1,6 @@
 # PlyFinity
 
-Plan several Gridfinity drawers, arrange laser-cut trays, and export a combined set of plywood sheets. Layouts save in the browser. The export ZIP includes one 1:1 SVG per sheet plus a manifest with placement, part ownership, and engine revision.
+Plan Gridfinity drawers and arrange laser-cut trays, or make a Neat French Cleat wallboard from 3 mm or 6 mm plywood. Use the PlyFinity menu to switch planners. Drafts save in the browser. The export ZIP includes one 1:1 SVG per sheet plus a manifest with placement, part ownership, and engine revision.
 
 ## Run locally
 
@@ -13,7 +13,10 @@ npm.cmd ci
 py -3.12 -m venv .venv
 git clone --no-checkout https://github.com/florianfesti/boxes.git .local/boxes
 git -C .local/boxes checkout --detach (Get-Content engine/BOXES_REVISION)
-git -C .local/boxes apply (Resolve-Path engine/patches/0001-gridfinity-split-and-placement-plan.patch)
+Get-ChildItem engine/patches/*.patch | Sort-Object Name | ForEach-Object {
+    git -C .local/boxes apply $_.FullName
+    if ($LASTEXITCODE -ne 0) { throw "Could not apply $($_.Name)" }
+}
 & .venv/Scripts/python.exe -m pip install -r engine/requirements.txt -e .local/boxes pytest==9.2.0
 ```
 
@@ -33,7 +36,7 @@ npm.cmd run dev
 
 ## Verify a cut job
 
-From `engine/`, run `python -m plyengine fixtures/mixed-drawers.yaml mixed-drawers.zip` with your virtual environment active. Use `--format dxf` for the future paid format. Open a sheet in the laser application at 1:1. Use the manifest for the full stock size, part placement, and orientation. Select machine settings and layer operations for your material and verify using a physical sample.
+From `engine/`, run `python -m plyengine fixtures/mixed-drawers.yaml mixed-drawers.zip` or `python -m plyengine fixtures/wallboard.yaml wallboard.zip` with your virtual environment active. The standalone engine also accepts `--format dxf`. Open a sheet in the laser application at 1:1. Use the manifest for the full stock size, part placement, and orientation. Select machine settings and layer operations for your material and verify using a physical sample.
 
 Run `npm run check`, `npm test`, and `npm run build` from the project folder. Run `python -m pytest` from `engine/`. With the local stack running, use `npx playwright install chromium` once and then `npm run test:e2e`. The browser tests cover the editor and real export path.
 

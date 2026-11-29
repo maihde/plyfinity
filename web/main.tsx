@@ -4,82 +4,25 @@ import {
   ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Box, ChevronDown, CircleHelp, Copy, Crosshair, FileDown,
   Grid2X2, Layers3, LoaderCircle, Maximize, Minus, MousePointer2, Plus, RotateCw, Settings2, Trash2, X,
 } from 'lucide-react'
-import { strFromU8, unzipSync } from 'fflate'
-import { BASE_TYPES, dividerLayoutFits, dividerLimits, HEIGHT_UNIT_MM, isOutputEnabled, MAX_BASES, MAX_HEIGHT_U, MAX_TRAYS, MIN_HEIGHT_U, PITCH, type BaseType, type Manifest, type Stock, type TrayHeight } from '../shared/job'
-import { EXPORT_LIMIT_CODES, EXPORT_LIMITS } from '../shared/export-limits'
-import { appCheckHeaders, authEnabled, cutSession, observeGoogleAccount, paidEnabled, signInWithGoogle, signOutOfGoogle, userHeaders, type GoogleAccount } from './cloud'
+import { AboutLink, AppPicker, gridfinityApp } from './app-picker'
+import { requestCutSheets, useExportCooldown } from './cut-sheets'
+import { useGoogleAccount } from './google-account'
+import { download, ExportDialog, getError, NumberField, type CutSheetExport } from './editor-controls'
+import { BASE_TYPES, dividerLayoutFits, dividerLimits, HEIGHT_UNIT_MM, isOutputEnabled, MAX_BASES, MAX_HEIGHT_U, MAX_TRAYS, MIN_HEIGHT_U, PITCH, type BaseType, type Stock, type TrayHeight } from '../shared/job'
+import { EXPORT_LIMITS } from '../shared/export-limits'
+import { appCheckHeaders, paidEnabled, userHeaders } from './cloud'
 import {
   canPlace, colorFor, cutSelection, firstPosition, grid, id, jobYaml, loadDraft, makeProject, newDrawer, resizeDrawer, saveDraft, trayDividerLayout, trayHeightInU,
   type Drawer, type Position, type Project, type Tray,
 } from './project'
 import './style.css'
 
-type Export = { zip: Blob; manifest: Manifest; files: Record<string, Uint8Array> }
 type PurchaseItem = { id: string; status: string }
 const Viewport = lazy(async () => ({ default: (await import('./viewport')).Viewport }))
 const PlanView = lazy(async () => ({ default: (await import('./viewport')).PlanView }))
 
-function NumberField({ label, value, min, max, step = 1, unit, onCommit }: {
-  label: string; value: number; min: number; max: number; step?: number; unit?: string; onCommit: (value: number) => boolean | void
-}) {
-  const [text, setText] = useState(String(value))
-  useEffect(() => setText(String(value)), [value])
-  return <label className="number-field"><span>{label}</span><span className="number-input">
-    <input type="number" aria-label={label} min={min} max={max} step={step} value={text}
-      onChange={event => setText(event.target.value)} onBlur={() => {
-        const candidate = Number(text)
-        if (candidate === value && text.trim()) { setText(String(value)); return }
-        const next = text.trim() && Number.isFinite(candidate)
-          ? Math.max(min, Math.min(max, Math.round(candidate / step) * step)) : value
-        const rounded = Number(next.toFixed(3))
-        setText(String(rounded !== value && onCommit(rounded) === false ? value : rounded))
-      }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
-    {unit && <span>{unit}</span>}
-  </span></label>
-}
-
 function BoxIcon({ size = 18 }: { size?: number }) {
   return <Box size={size} strokeWidth={1.8} aria-hidden="true" />
-}
-
-async function getError(response: Response) {
-  const data = await response.json().catch(() => null)
-  return Object.assign(new Error(data?.error?.message || `Request failed (${response.status}). Try again.`), { code: data?.error?.code })
-}
-
-function download(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = name
-  anchor.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
-function ExportDialog({ result, close }: { result: Export; close: () => void }) {
-  const [sheetNumber, setSheetNumber] = useState(0)
-  const [url, setUrl] = useState('')
-  const { manifest } = result
-  const sheet = manifest.sheets[sheetNumber]
-  useEffect(() => {
-    const src = URL.createObjectURL(new Blob([new Uint8Array(result.files[sheet.file])], { type: 'image/svg+xml' }))
-    setUrl(src)
-    return () => URL.revokeObjectURL(src)
-  }, [result, sheet])
-  return <dialog className="export-dialog" ref={element => { if (element && !element.open) element.showModal() }}
-    onCancel={event => { event.preventDefault(); close() }}>
-    <div className="dialog-top"><div><h2>Cut sheets</h2><p>{manifest.sheets.length} sheets · {manifest.stock.widthMm} × {manifest.stock.depthMm} mm plywood</p></div>
-      <button className="icon-button" onClick={close} aria-label="Close preview"><X size={20} /></button></div>
-    <div className="sheet-preview">{url && <img src={url} alt={`Cut paths for sheet ${sheet.number}`} />}</div>
-    <div className="dialog-footer">
-      <div className="sheet-controls">
-        <button className="icon-button" disabled={sheetNumber === 0} onClick={() => setSheetNumber(sheetNumber - 1)} aria-label="Previous sheet"><ArrowLeft size={18} /></button>
-        <span>Sheet {sheet.number} of {manifest.sheets.length} · {sheet.parts.length} parts</span>
-        <button className="icon-button" disabled={sheetNumber === manifest.sheets.length - 1} onClick={() => setSheetNumber(sheetNumber + 1)} aria-label="Next sheet"><ArrowRight size={18} /></button>
-      </div>
-      <button className="primary" onClick={() => download(result.zip, 'plyfinity-cut-sheets.zip')}><ArrowDownToLine size={17} /> Download ZIP</button>
-    </div>
-  </dialog>
 }
 
 function Advertising() {
@@ -120,44 +63,15 @@ function App() {
   const [planScale, setPlanScale] = useState(1)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const [accountPending, setAccountPending] = useState(false)
-  const [account, setAccount] = useState<GoogleAccount | null>()
-  const [accountError, setAccountError] = useState('')
-  const accountButton = useRef<HTMLButtonElement>(null)
-  const focusAfterAccountChange = useRef<'signed-in' | 'signed-out' | null>(null)
-  const [cooldown, setCooldown] = useState<{ retryAt: number; guest: boolean; accountUid: string | null } | null>(null)
-  const exportLimit = cooldown?.accountUid === (account?.uid ?? null) ? cooldown : null
-  const [result, setResult] = useState<Export | null>(null)
   const [purchases, setPurchases] = useState<PurchaseItem[] | null>(null)
+  const { account, accountPending, controls: accountControls } = useGoogleAccount(() => setPurchases(null))
+  const { limitNotice, setCooldown } = useExportCooldown(account)
+  const [result, setResult] = useState<CutSheetExport | null>(null)
   const [help, setHelp] = useState(false)
   const [storage, setStorage] = useState('Loading draft')
   const [stockExpanded, setStockExpanded] = useState(false)
-
-  useEffect(() => {
-    if (!authEnabled) return
-    let active = true
-    let unsubscribe: (() => void) | undefined
-    void observeGoogleAccount(next => {
-      if (active) setAccount(next)
-    }).then(stop => { if (active) unsubscribe = stop; else stop() }).catch(() => {
-      if (active) {
-        setAccount(null)
-        setAccountError('Google account status is unavailable. Try reloading the planner.')
-      }
-    })
-    return () => { active = false; unsubscribe?.() }
-  }, [])
-  useEffect(() => {
-    if (!cooldown) return
-    const timer = setTimeout(() => setCooldown(null), Math.max(0, cooldown.retryAt - Date.now()))
-    return () => clearTimeout(timer)
-  }, [cooldown])
-  useEffect(() => {
-    const expected = focusAfterAccountChange.current
-    if (!expected || accountPending || (expected === 'signed-in') !== Boolean(account)) return
-    focusAfterAccountChange.current = null
-    accountButton.current?.focus()
-  }, [account, accountPending])
+  const pendingDraftSave = useRef<Promise<void> | null>(null)
+  const waitForDraft = () => pendingDraftSave.current ?? Promise.resolve()
 
   useEffect(() => {
     let active = true
@@ -169,7 +83,7 @@ function App() {
   useEffect(() => {
     if (!ready) return
     let current = true
-    saveDraft(project).then(() => { if (current) setStorage('Saved on this device') })
+    pendingDraftSave.current = saveDraft(project).then(() => { if (current) setStorage('Saved on this device') })
       .catch(() => { if (current) setStorage('Storage unavailable') })
     return () => { current = false }
   }, [project, ready])
@@ -240,43 +154,11 @@ function App() {
       const yaml = jobYaml(project)
       setBusy(true)
       setNotice('')
-      const session = await cutSession()
-      const response = await fetch('/api/v1/cut-jobs', {
-        method: 'POST', headers: { 'Content-Type': 'application/yaml', ...session.headers,
-          ...await appCheckHeaders() }, body: yaml,
-      })
-      if (!response.ok) {
-        const error = await getError(response)
-        const guest = error.code === EXPORT_LIMIT_CODES.guest
-        if (response.status === 429 && (guest || error.code === EXPORT_LIMIT_CODES.google)) {
-          const seconds = Math.max(1, Math.min(3600, Number(response.headers.get('Retry-After')) || 60))
-          setCooldown({ retryAt: Date.now() + seconds * 1000, guest, accountUid: session.accountUid })
-          return
-        }
-        throw error
-      }
-      const zip = await response.blob()
-      const files = unzipSync(new Uint8Array(await zip.arrayBuffer()))
-      const manifest = JSON.parse(strFromU8(files['manifest.json'])) as Manifest
-      if (!manifest.sheets.length) throw new Error('No cut sheets were generated.')
-      setResult({ zip, manifest, files })
+      const exportJob = await requestCutSheets('/api/v1/cut-jobs', yaml)
+      if ('cooldown' in exportJob) setCooldown(exportJob.cooldown)
+      else setResult(exportJob.result)
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Export failed.') }
     finally { setBusy(false) }
-  }
-  async function changeGoogleAccount() {
-    setAccountPending(true)
-    setAccountError('')
-    try {
-      if (account) {
-        await signOutOfGoogle()
-        setPurchases(null)
-      } else await signInWithGoogle()
-      focusAfterAccountChange.current = account ? 'signed-out' : 'signed-in'
-    } catch (error) {
-      const cancelled = typeof error === 'object' && error !== null && 'code' in error && error.code === 'auth/popup-closed-by-user'
-      if (account) setAccountError('Could not sign out. Try again.')
-      else setAccountError(cancelled ? 'Google sign-in was canceled.' : 'Could not sign in with Google. Try again.')
-    } finally { setAccountPending(false) }
   }
   async function checkout() {
     try {
@@ -307,18 +189,12 @@ function App() {
     if (paidEnabled && new URLSearchParams(window.location.search).has('purchase')) void listPurchases(false)
   }, [])
 
-  const retryTime = exportLimit && new Date(exportLimit.retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
-  const guestUpgrade = account ? 'Use a verified Google account' : 'Sign in with Google in the header'
-  const limitNotice = exportLimit && (exportLimit.guest
-    ? `Guest export limit reached. ${guestUpgrade} to continue, or try again at ${retryTime}.`
-    : `Export limit reached. Try again at ${retryTime}.`)
-
   return <>
     <header className="site-header">
       <div className="header-inner">
-        <h1 className="wordmark"><span className="brand-icon"><Layers3 size={23} strokeWidth={2.25} aria-hidden="true" /></span><span>PlyFinity<span className="brand-period" aria-hidden="true">.</span></span></h1>
+        <AppPicker currentPath={gridfinityApp.path} beforeNavigate={waitForDraft} />
         <div className="header-actions">
-          <a className="help-button nav-link" href="/about">About</a>
+          <AboutLink beforeNavigate={waitForDraft} />
           <button className="help-button" aria-label="Help" onClick={() => setHelp(true)}><CircleHelp size={17} /> <span>Help</span></button>
           {paidEnabled && <button className="secondary" disabled={accountPending} onClick={() => void listPurchases()}>Purchases</button>}
           <button className="secondary" onClick={() => {
@@ -326,18 +202,13 @@ function App() {
               setProject(makeProject(false)); setSelected(null); setNotice('')
             }
           }}><Plus size={17} /> New project</button>
-          {authEnabled && account !== undefined && <div className="account-controls" role="group" aria-label="Google account">
-            {account && <span className="account-name" title={account.label}>{account.label}</span>}
-            <button ref={accountButton} className="secondary" disabled={busy || accountPending} onClick={() => void changeGoogleAccount()}>
-              {account ? (accountPending ? 'Signing out…' : 'Sign out') : (accountPending ? 'Signing in…' : 'Sign in with Google')}
-            </button>
-          </div>}
-          {accountError && <p className="account-error" role="alert">{accountError}</p>}
+          {accountControls(busy)}
         </div>
       </div>
     </header>
 
     <main className="workspace">
+      <h1 className="app-title">{gridfinityApp.name}</h1>
       <div className="project-toolbar">
         <div className="project-tabs" role="group" aria-label="Drawers">
           {project.drawers.map(entry => <button key={entry.id} className={entry.id === drawer.id ? 'active' : ''}
@@ -544,7 +415,7 @@ function App() {
             <FileDown size={17} /> Download YAML
           </button>
           {paidEnabled && <button className="secondary" disabled={!ready || busy || accountPending || !!exportIssue} onClick={() => void checkout()}>Buy DXF</button>}
-          <button className="primary" disabled={!ready || busy || accountPending || !!exportIssue || !!exportLimit} onClick={() => void createSheets()}>
+          <button className="primary" disabled={!ready || busy || accountPending || !!exportIssue || !!limitNotice} onClick={() => void createSheets()}>
             {busy ? <LoaderCircle size={18} className="spinner" /> : <ArrowDownToLine size={18} />}
             {busy ? 'Generating sheets…' : 'Generate cut sheets'}
           </button>

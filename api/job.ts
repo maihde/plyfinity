@@ -1,17 +1,20 @@
 import Ajv from 'ajv'
 import { isScalar, parseDocument, stringify, visit } from 'yaml'
 import schema from '../engine/contract/cut-job-v1.schema.json'
+import wallboardSchema from '../engine/contract/wallboard-cut-job-v1.schema.json'
 import { dividerLayoutFits, isOutputEnabled, MAX_TRAYS, PITCH, type CutJob } from '../shared/job'
+import { wallboardFitIssue, type WallboardCutJob } from '../shared/wallboard'
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public partId?: string) { super(message) }
 }
 
-const validator = new Ajv().compile<CutJob>(schema)
+const ajv = new Ajv()
+const validator = ajv.compile<CutJob>(schema)
+const wallboardValidator = ajv.compile<WallboardCutJob>(wallboardSchema)
 const scalarNumber = /^-?(0|[1-9][0-9]*)(\.[0-9]+([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)?$/
 
-export function parseJob(body: Buffer): CutJob {
-  let value: unknown
+function parseYaml(body: Buffer): unknown {
   try {
     const source = new TextDecoder('utf-8', { fatal: true }).decode(body)
     const doc = parseDocument(source, { uniqueKeys: true, stringKeys: true, strict: true, merge: false })
@@ -26,10 +29,14 @@ export function parseJob(body: Buffer): CutJob {
         }
       },
     })
-    value = doc.toJS({ maxAliasCount: 0 })
+    return doc.toJS({ maxAliasCount: 0 })
   } catch {
     throw new ApiError(400, 'invalid_yaml', 'Use a single YAML document with unique keys and plain values.')
   }
+}
+
+export function parseJob(body: Buffer): CutJob {
+  const value = parseYaml(body)
   if (!validator(value)) {
     const problem = validator.errors?.[0]
     throw new ApiError(422, 'invalid_dimensions', `Invalid job field ${problem?.instancePath || 'job'}: ${problem?.message || 'check its value'}.`)
@@ -70,6 +77,17 @@ export function parseJob(body: Buffer): CutJob {
   return value
 }
 
-export function engineYaml(job: CutJob) {
+export function parseWallboardJob(body: Buffer): WallboardCutJob {
+  const value = parseYaml(body)
+  if (!wallboardValidator(value)) {
+    const issue = wallboardValidator.errors?.[0]
+    throw new ApiError(422, 'invalid_dimensions', `Invalid job field ${issue?.instancePath || 'job'}: ${issue?.message || 'check its value'}.`)
+  }
+  const issue = wallboardFitIssue(value)
+  if (issue) throw new ApiError(422, 'oversized_part', issue, `${value.board.id}-back-panel`)
+  return value
+}
+
+export function engineYaml(job: CutJob | WallboardCutJob) {
   return stringify(job, { sortMapEntries: true, aliasDuplicateObjects: false })
 }

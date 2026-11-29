@@ -2,6 +2,8 @@
 
 The editor owns drawer dimensions, tray positions, colors, and local draft persistence. On export, it sends a versioned YAML fabrication job to the public API. The API validates the job, checks export access, and invokes the private engine. The engine generates and packs baseplate and tray parts and returns a ZIP with full-scale SVG sheets and an assembly manifest. The preview and the download use the same sheet files.
 
+The Neat French Cleat planner uses its own local draft and wallboard YAML contract. The existing engine and export access path serve both planners. The wallboard generator cuts a continuous panel, two single-layer cleat sides, and two braces from either 3 mm or 6 mm stock. The sides and braces interlock with 6 mm-wide fingers around the panel perimeter. The taller presets may need larger sheets.
+
 ## Milestones
 
 1. Establish Git, architecture decisions, and repository guidance.
@@ -14,6 +16,7 @@ The editor owns drawer dimensions, tray positions, colors, and local draft persi
 
 - Generate the mixed-drawer fixture containing a 337 × 253 mm base on 300 × 200 mm stock. Verify dimensions, 42 mm center spacing across seams, parts and operation preservation, panel margins, and consistent preview/export scale.
 - Import the fixture at 1:1 in laser software, cut it with calibrated stock and machine settings, and assemble the base sections and trays. Record the machine, actual material thickness, effective burn, measured fit, and any changes required.
+- For a public wallboard release, import the wallboard export at 1:1 and cut and assemble samples from both thicknesses. Verify that the single-layer sides seat freely on actual rails and that both hooks engage together on a two-row board. Record the machine, material, burn correction, and fit results.
 - Run the browser workflow against the real engine. Verify drawer switching, selection, rotations, resizing, draft recovery, exclusion of unplaced trays, and matching preview and download.
 - Verify the launch environment’s attestation, API-to-engine IAM, resource limits, budget alerts, scale-to-zero, cold starts, and rollback. Keep ad scripts disabled until consent and placement checks pass.
 - Verify payment success, retry and duplicate events, asynchronous settlement, refunds, account isolation, and retrieval of the exact purchased artifact before enabling checkout.
