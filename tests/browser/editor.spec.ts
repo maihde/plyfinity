@@ -267,8 +267,8 @@ test('explains public export limits and prompts rate-limited guests to sign in',
   const generate = page.getByRole('button', { name: 'Generate cut sheets' })
   const googleSignIn = page.getByRole('button', { name: 'Sign in with Google' })
   await generate.click()
-  await expect(page.getByRole('status')).toContainText('Guest export limit reached. Sign in with Google to continue')
-  await expect(googleSignIn).toBeEnabled()
+  await expect(page.getByRole('status')).toContainText('Guest export limit reached. Sign in with Google in the header to continue')
+  await expect(googleSignIn).toBeHidden()
   await expect(generate).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Download YAML' })).toBeEnabled()
 

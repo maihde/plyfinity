@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Box, ChevronDown, CircleHelp, Copy, Crosshair, FileDown,
@@ -7,7 +7,7 @@ import {
 import { strFromU8, unzipSync } from 'fflate'
 import { BASE_TYPES, dividerLayoutFits, dividerLimits, HEIGHT_UNIT_MM, isOutputEnabled, MAX_BASES, MAX_HEIGHT_U, MAX_TRAYS, MIN_HEIGHT_U, PITCH, type BaseType, type Manifest, type Stock, type TrayHeight } from '../shared/job'
 import { EXPORT_LIMIT_CODES, EXPORT_LIMITS } from '../shared/export-limits'
-import { appCheckHeaders, cutUserHeaders, observeGoogleAccount, paidEnabled, publicBeta, signInWithGoogle, userHeaders } from './cloud'
+import { appCheckHeaders, authEnabled, cutSession, observeGoogleAccount, paidEnabled, signInWithGoogle, signOutOfGoogle, userHeaders, type GoogleAccount } from './cloud'
 import {
   canPlace, colorFor, cutSelection, firstPosition, grid, id, jobYaml, loadDraft, makeProject, newDrawer, resizeDrawer, saveDraft, trayDividerLayout, trayHeightInU,
   type Drawer, type Position, type Project, type Tray,
@@ -120,9 +120,13 @@ function App() {
   const [planScale, setPlanScale] = useState(1)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const [signingIn, setSigningIn] = useState(false)
-  const [googleSignedIn, setGoogleSignedIn] = useState(false)
-  const [exportLimit, setExportLimit] = useState<{ retryAt: number; guest: boolean } | null>(null)
+  const [accountPending, setAccountPending] = useState(false)
+  const [account, setAccount] = useState<GoogleAccount | null>()
+  const [accountError, setAccountError] = useState('')
+  const accountButton = useRef<HTMLButtonElement>(null)
+  const focusAfterAccountChange = useRef<'signed-in' | 'signed-out' | null>(null)
+  const [cooldown, setCooldown] = useState<{ retryAt: number; guest: boolean; accountUid: string | null } | null>(null)
+  const exportLimit = cooldown?.accountUid === (account?.uid ?? null) ? cooldown : null
   const [result, setResult] = useState<Export | null>(null)
   const [purchases, setPurchases] = useState<PurchaseItem[] | null>(null)
   const [help, setHelp] = useState(false)
@@ -130,21 +134,30 @@ function App() {
   const [stockExpanded, setStockExpanded] = useState(false)
 
   useEffect(() => {
-    if (!publicBeta) return
+    if (!authEnabled) return
     let active = true
     let unsubscribe: (() => void) | undefined
-    void observeGoogleAccount(signedIn => {
-      if (!active) return
-      setGoogleSignedIn(signedIn)
-      if (signedIn) setExportLimit(limit => limit?.guest ? null : limit)
-    }).then(stop => { if (active) unsubscribe = stop; else stop() }).catch(() => {})
+    void observeGoogleAccount(next => {
+      if (active) setAccount(next)
+    }).then(stop => { if (active) unsubscribe = stop; else stop() }).catch(() => {
+      if (active) {
+        setAccount(null)
+        setAccountError('Google account status is unavailable. Try reloading the planner.')
+      }
+    })
     return () => { active = false; unsubscribe?.() }
   }, [])
   useEffect(() => {
-    if (!exportLimit) return
-    const timer = setTimeout(() => setExportLimit(null), Math.max(0, exportLimit.retryAt - Date.now()))
+    if (!cooldown) return
+    const timer = setTimeout(() => setCooldown(null), Math.max(0, cooldown.retryAt - Date.now()))
     return () => clearTimeout(timer)
-  }, [exportLimit])
+  }, [cooldown])
+  useEffect(() => {
+    const expected = focusAfterAccountChange.current
+    if (!expected || accountPending || (expected === 'signed-in') !== Boolean(account)) return
+    focusAfterAccountChange.current = null
+    accountButton.current?.focus()
+  }, [account, accountPending])
 
   useEffect(() => {
     let active = true
@@ -227,8 +240,9 @@ function App() {
       const yaml = jobYaml(project)
       setBusy(true)
       setNotice('')
+      const session = await cutSession()
       const response = await fetch('/api/v1/cut-jobs', {
-        method: 'POST', headers: { 'Content-Type': 'application/yaml', ...await cutUserHeaders(),
+        method: 'POST', headers: { 'Content-Type': 'application/yaml', ...session.headers,
           ...await appCheckHeaders() }, body: yaml,
       })
       if (!response.ok) {
@@ -236,7 +250,7 @@ function App() {
         const guest = error.code === EXPORT_LIMIT_CODES.guest
         if (response.status === 429 && (guest || error.code === EXPORT_LIMIT_CODES.google)) {
           const seconds = Math.max(1, Math.min(3600, Number(response.headers.get('Retry-After')) || 60))
-          setExportLimit({ retryAt: Date.now() + seconds * 1000, guest })
+          setCooldown({ retryAt: Date.now() + seconds * 1000, guest, accountUid: session.accountUid })
           return
         }
         throw error
@@ -249,16 +263,20 @@ function App() {
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Export failed.') }
     finally { setBusy(false) }
   }
-  async function signInForExports() {
-    setSigningIn(true)
-    setNotice('')
+  async function changeGoogleAccount() {
+    setAccountPending(true)
+    setAccountError('')
     try {
-      const user = await signInWithGoogle()
-      if (!user.emailVerified) throw new Error('Verify your Google account email to unlock the higher export limit.')
-      setGoogleSignedIn(true)
-      setExportLimit(limit => limit?.guest ? null : limit)
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'Google sign-in failed.') }
-    finally { setSigningIn(false) }
+      if (account) {
+        await signOutOfGoogle()
+        setPurchases(null)
+      } else await signInWithGoogle()
+      focusAfterAccountChange.current = account ? 'signed-out' : 'signed-in'
+    } catch (error) {
+      const cancelled = typeof error === 'object' && error !== null && 'code' in error && error.code === 'auth/popup-closed-by-user'
+      if (account) setAccountError('Could not sign out. Try again.')
+      else setAccountError(cancelled ? 'Google sign-in was canceled.' : 'Could not sign in with Google. Try again.')
+    } finally { setAccountPending(false) }
   }
   async function checkout() {
     try {
@@ -290,8 +308,9 @@ function App() {
   }, [])
 
   const retryTime = exportLimit && new Date(exportLimit.retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
+  const guestUpgrade = account ? 'Use a verified Google account' : 'Sign in with Google in the header'
   const limitNotice = exportLimit && (exportLimit.guest
-    ? `Guest export limit reached. Sign in with Google to continue, or try again at ${retryTime}.`
+    ? `Guest export limit reached. ${guestUpgrade} to continue, or try again at ${retryTime}.`
     : `Export limit reached. Try again at ${retryTime}.`)
 
   return <>
@@ -301,12 +320,19 @@ function App() {
         <div className="header-actions">
           <a className="help-button nav-link" href="/about">About</a>
           <button className="help-button" aria-label="Help" onClick={() => setHelp(true)}><CircleHelp size={17} /> <span>Help</span></button>
-          {paidEnabled && <button className="secondary" onClick={() => void listPurchases()}>Purchases</button>}
+          {paidEnabled && <button className="secondary" disabled={accountPending} onClick={() => void listPurchases()}>Purchases</button>}
           <button className="secondary" onClick={() => {
             if (!trayCount || window.confirm('Replace the current draft with a new project?')) {
               setProject(makeProject(false)); setSelected(null); setNotice('')
             }
           }}><Plus size={17} /> New project</button>
+          {authEnabled && account !== undefined && <div className="account-controls" role="group" aria-label="Google account">
+            {account && <span className="account-name" title={account.label}>{account.label}</span>}
+            <button ref={accountButton} className="secondary" disabled={busy || accountPending} onClick={() => void changeGoogleAccount()}>
+              {account ? (accountPending ? 'Signing out…' : 'Sign out') : (accountPending ? 'Signing in…' : 'Sign in with Google')}
+            </button>
+          </div>}
+          {accountError && <p className="account-error" role="alert">{accountError}</p>}
         </div>
       </div>
     </header>
@@ -513,14 +539,12 @@ function App() {
         <div className="export-title"><span className="section-icon"><Layers3 size={19} /></span><div><h2>Cut job</h2>
           <p aria-live="polite">{outputBases} {outputBases === 1 ? 'baseplate' : 'baseplates'} · {outputTrays} {outputTrays === 1 ? 'tray' : 'trays'}{unplaced ? ` · ${unplaced} unplaced` : ''}</p></div></div>
         <div className="export-actions">
-          {((publicBeta && !googleSignedIn) || exportLimit?.guest) && <button className="secondary" disabled={busy || signingIn}
-            onClick={() => void signInForExports()}>{signingIn ? 'Signing in…' : 'Sign in with Google'}</button>}
           <button className="secondary" disabled={!ready || !!exportIssue} onClick={() =>
             download(new Blob([jobYaml(project)], { type: 'application/yaml' }), 'plyfinity-cut-job.yaml')}>
             <FileDown size={17} /> Download YAML
           </button>
-          {paidEnabled && <button className="secondary" disabled={!ready || busy || !!exportIssue} onClick={() => void checkout()}>Buy DXF</button>}
-          <button className="primary" disabled={!ready || busy || signingIn || !!exportIssue || !!exportLimit} onClick={() => void createSheets()}>
+          {paidEnabled && <button className="secondary" disabled={!ready || busy || accountPending || !!exportIssue} onClick={() => void checkout()}>Buy DXF</button>}
+          <button className="primary" disabled={!ready || busy || accountPending || !!exportIssue || !!exportLimit} onClick={() => void createSheets()}>
             {busy ? <LoaderCircle size={18} className="spinner" /> : <ArrowDownToLine size={18} />}
             {busy ? 'Generating sheets…' : 'Generate cut sheets'}
           </button>

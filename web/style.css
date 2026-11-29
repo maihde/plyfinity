@@ -21,6 +21,10 @@ h1, h2, p { margin: 0; }
 .site-header { background: var(--paper); border-bottom: 1px solid var(--line); }
 .header-inner { max-width: 1460px; margin: auto; min-height: 69px; padding: 0 clamp(18px, 4vw, 60px); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .wordmark, .header-actions { display: flex; align-items: center; gap: 11px; }
+.header-actions { flex-wrap: wrap; justify-content: flex-end; }
+.account-controls { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.account-name { max-width: min(12rem, 36vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .84rem; font-weight: 650; }
+.account-error { flex-basis: 100%; text-align: right; color: #8a3a24; font-size: .8rem; }
 .wordmark { font-size: 24px; letter-spacing: -.065em; font-weight: 800; color: #24372d; }
 .nav-link { text-decoration: none; }
 .brand-icon { border-radius: 10px; background: var(--forest); color: #f9edca; width: 40px; height: 40px; display: grid; place-items: center; }
@@ -189,7 +193,8 @@ dialog::backdrop { background: #111d18ad; }
   .view-stage { min-height: 325px; height: 51vh; max-height: 490px; }
   .workspace { padding-top: 14px; }
   .header-inner { min-height: 61px; flex-wrap: wrap; gap: 8px 12px; padding-block: 8px; }
-  .header-actions { flex-wrap: wrap; }
+  .header-actions { justify-content: flex-start; }
+  .account-error { text-align: left; }
   .help-button span { display: none; }
   .tray-list { max-height: 245px; }
 }
