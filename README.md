@@ -1,6 +1,6 @@
 # PlyFinity
 
-Plan Gridfinity drawers and arrange laser-cut trays, or make a Neat French Cleat wallboard from 3 mm or 6 mm plywood. Use the PlyFinity menu to switch planners. Drafts save in the browser. The export ZIP includes one 1:1 SVG per sheet plus a manifest with placement, part ownership, and engine revision.
+Plan Gridfinity drawers and arrange laser-cut trays, or lay out multiple Neat French Cleat wallboards on adjustable rails and cut them from 3 mm or 6 mm plywood. Use the PlyFinity menu to switch planners. Drafts save in the browser. The export ZIP includes one 1:1 SVG per sheet plus a manifest with placement, part ownership, and engine revision.
 
 ## Run locally
 
@@ -36,7 +36,7 @@ npm.cmd run dev
 
 ## Verify a cut job
 
-From `engine/`, run `python -m plyengine fixtures/mixed-drawers.yaml mixed-drawers.zip` or `python -m plyengine fixtures/wallboard.yaml wallboard.zip` with your virtual environment active. The standalone engine also accepts `--format dxf`. Open a sheet in the laser application at 1:1. Use the manifest for the full stock size, part placement, and orientation. Select machine settings and layer operations for your material and verify using a physical sample.
+From `engine/`, run `python -m plyengine fixtures/mixed-drawers.yaml mixed-drawers.zip` or `python -m plyengine fixtures/mixed-wallboards.yaml wallboards.zip` with your virtual environment active. The standalone engine also accepts `--format dxf`. Open a sheet in the laser application at 1:1. Use the manifest for the full stock size, part placement, and orientation. Select machine settings and layer operations for your material and verify using a physical sample.
 
 Run `npm run check`, `npm test`, and `npm run build` from the project folder. Run `python -m pytest` from `engine/`. With the local stack running, use `npx playwright install chromium` once and then `npm run test:e2e`. The browser tests cover the editor and real export path.
 

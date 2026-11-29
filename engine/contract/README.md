@@ -1,6 +1,6 @@
 # Fabrication contract
 
-The version 1 job schemas are released under CC0-1.0 so independent clients can implement them. The standalone engine is licensed separately under GPL-3.0-or-later.
+The job schemas are released under CC0-1.0 so independent clients can implement them. The standalone engine is licensed separately under GPL-3.0-or-later.
 
 ## Gridfinity
 
@@ -16,6 +16,6 @@ The ZIP manifest carries the schema version, engine revision, upstream revision,
 
 ## Neat French Cleat wallboard
 
-Send a version 1 wallboard job to `POST /api/v1/wallboard-cut-jobs` for SVG or run `fixtures/wallboard.yaml` through the local engine CLI. Set `kind` to `neat-french-cleat-wallboard` and provide the stock profile and one board. The board includes its ID, width, height, and hook count.
+Send a wallboard job to `POST /api/v1/wallboard-cut-jobs` for SVG or use the local engine CLI. Set `kind` to `neat-french-cleat-wallboard` and provide one stock profile. Version 2 accepts a `boards` list with 1 to 24 boards with unique IDs. Version 1 accepts a single `board` object. See `fixtures/mixed-wallboards.yaml` and `fixtures/wallboard.yaml` for examples. Each board includes its ID, width, height, and hook count. Wall dimensions, placement, and Output settings belong to the browser draft.
 
-Widths run from 54 to 486 mm in 24 mm increments. Choose a height of 282, 390, or 462 mm and a stock thickness of 3 or 6 mm. A 282 mm board accepts one or two hook rows. Each taller preset has two. The selected thickness applies to all five parts, with one piece per cleat side. The wallboard manifest adds the job kind and gives every part a board ID and role.
+Widths run from 54 to 486 mm in 24 mm increments. Choose a height of 282, 390, or 462 mm and a stock thickness of 3 or 6 mm. A 282 mm board accepts one or two hook rows. Each taller preset has two. The selected thickness applies to all five parts, with one piece per cleat side. An optional single-line `name` of up to 40 characters is engraved near the top of the back panel. Names use the included DejaVu Sans Mono font and wrap to fit the panel. The wallboard manifest adds the job kind and gives every part a board ID and role, plus the name when supplied.

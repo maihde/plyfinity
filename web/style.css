@@ -54,17 +54,38 @@ h1, h2, p { margin: 0; }
 .wallboard-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .wallboard-select { width: 100%; height: 34px; padding: 0 7px; border: 1px solid #e0e0d3; border-radius: 7px; background: white; color: #25332a; font-family: inherit; font-size: .84rem; font-weight: 660; }
 .wallboard-settings { display: grid; gap: 10px; min-width: 0; border: 0; margin: 0; padding: 0; }
-.wallboard-second-hook { margin-top: 12px; }
+.wallboard-wall-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wallboard-list-title { flex-wrap: wrap; }
+.wallboard-list-title .secondary { margin-inline-start: auto; padding-inline: 8px; }
+.wallboard-list { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.wallboard-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 3px; border: 1px solid var(--line); border-radius: 8px; }
+.wallboard-card[data-active="true"] { border-color: #658a73; background: #edf3ea; }
+.wallboard-select-board { display: grid; gap: 3px; min-width: 0; padding: 7px 8px; color: var(--forest); background: transparent; border: 0; text-align: left; }
+.wallboard-name { overflow-wrap: anywhere; font-size: .82rem; font-weight: 700; }
+.wallboard-card-meta, .wallboard-card-issue { font-size: .72rem; }
+.wallboard-card-meta { color: #536054; }
+.wallboard-card-issue { color: #8c3922; }
+.wallboard-output { margin: 7px 6px 5px 0; }
+.wallboard-board-editor { margin-top: 12px; }
+.wallboard-edit-header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 5px; align-items: end; }
+.wallboard-position-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .wallboard-calibration summary { cursor: pointer; color: #555e54; font-size: .81rem; font-weight: 650; }
 .wallboard-calibration .wallboard-fields { margin-top: 8px; }
-.wallboard-view-label { color: #555e54; font-size: .78rem; }
+.wallboard-view-label { color: #bdc9c0; font-size: .78rem; }
 .wallboard-stage { display: grid; place-items: center; background: #f1f0e8; min-height: 280px; padding: 15px; }
 .wallboard-stage svg { display: block; width: 100%; height: clamp(250px, 48vh, 470px); color: var(--forest); }
-.wallboard-stage text { fill: currentColor; font-size: 13px; font-weight: 650; }
-.wallboard-outline { fill: #e9cc9f; stroke: #745232; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.wallboard-dimensions { fill: none; stroke: currentColor; stroke-width: 1; vector-effect: non-scaling-stroke; }
-.wallboard-hook-guide { fill: var(--forest); stroke: var(--forest); }
-.wallboard-hook-guide line { stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.wallboard-stage text { fill: currentColor; font-size: 18px; font-weight: 650; }
+.cleat-rail { fill: #ac8263; }
+.wallboard-outline { fill: #ead4ad; stroke: #745232; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.wallboard-outline[data-output="false"] { fill-opacity: .35; }
+.mounted-wallboard { cursor: grab; touch-action: none; }
+.mounted-wallboard:active { cursor: grabbing; }
+.mounted-wallboard[aria-pressed="true"] .wallboard-outline, .mounted-wallboard:focus-visible .wallboard-outline { stroke: #2a664c; stroke-width: 2.4; }
+.mounted-wallboard[aria-pressed="true"] .wallboard-outline { fill: #c9dfbe; }
+.mounted-wallboard-label, .wallboard-hook-guide, .wallboard-ghost { pointer-events: none; }
+.wallboard-hook-guide { stroke: var(--forest); stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
+.wallboard-ghost { fill: #6ca38245; stroke: #2a664c; stroke-width: 2; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.wallboard-ghost[data-valid="false"] { fill: #b95c462c; stroke: #993f2b; }
 .project-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
 .save-state { color: var(--muted); display: flex; align-items: center; gap: 7px; margin-inline-start: auto; font-size: .76rem; white-space: nowrap; font-weight: 600; }
 .save-state span, .live-marker { height: 7px; width: 7px; border-radius: 50%; background: #779076; }

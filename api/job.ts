@@ -2,6 +2,7 @@ import Ajv from 'ajv'
 import { isScalar, parseDocument, stringify, visit } from 'yaml'
 import schema from '../engine/contract/cut-job-v1.schema.json'
 import wallboardSchema from '../engine/contract/wallboard-cut-job-v1.schema.json'
+import wallboardBatchSchema from '../engine/contract/wallboard-cut-job-v2.schema.json'
 import { dividerLayoutFits, isOutputEnabled, MAX_TRAYS, PITCH, type CutJob } from '../shared/job'
 import { wallboardFitIssue, type WallboardCutJob } from '../shared/wallboard'
 
@@ -12,6 +13,7 @@ export class ApiError extends Error {
 const ajv = new Ajv()
 const validator = ajv.compile<CutJob>(schema)
 const wallboardValidator = ajv.compile<WallboardCutJob>(wallboardSchema)
+const wallboardBatchValidator = ajv.compile<WallboardCutJob>(wallboardBatchSchema)
 const scalarNumber = /^-?(0|[1-9][0-9]*)(\.[0-9]+([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)?$/
 
 function parseYaml(body: Buffer): unknown {
@@ -79,12 +81,19 @@ export function parseJob(body: Buffer): CutJob {
 
 export function parseWallboardJob(body: Buffer): WallboardCutJob {
   const value = parseYaml(body)
-  if (!wallboardValidator(value)) {
-    const issue = wallboardValidator.errors?.[0]
+  const batch = value !== null && typeof value === 'object' && 'version' in value && value.version === 2
+  const validate = batch ? wallboardBatchValidator : wallboardValidator
+  if (!validate(value)) {
+    const issue = validate.errors?.[0]
     throw new ApiError(422, 'invalid_dimensions', `Invalid job field ${issue?.instancePath || 'job'}: ${issue?.message || 'check its value'}.`)
   }
-  const issue = wallboardFitIssue(value)
-  if (issue) throw new ApiError(422, 'oversized_part', issue, `${value.board.id}-back-panel`)
+  const ids = new Set<string>()
+  for (const board of value.version === 2 ? value.boards : [value.board]) {
+    if (ids.has(board.id)) throw new ApiError(422, 'invalid_dimensions', `Duplicate board ID ${board.id}.`, board.id)
+    ids.add(board.id)
+    const issue = wallboardFitIssue(board, value.stock)
+    if (issue) throw new ApiError(422, 'oversized_part', `Board ${board.id}. ${issue}`, `${board.id}-back-panel`)
+  }
   return value
 }
 

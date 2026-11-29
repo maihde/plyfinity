@@ -6,6 +6,7 @@ from pathlib import Path
 
 import yaml
 from jsonschema import Draft7Validator
+from referencing import Registry, Resource
 from yaml.events import AliasEvent
 from yaml.resolver import BaseResolver
 
@@ -15,7 +16,12 @@ MAX_ARCHIVE = 12 * 1024 * 1024
 PITCH = 42
 VALIDATOR = Draft7Validator(json.loads((ROOT / "contract/cut-job-v1.schema.json").read_text()))
 WALLBOARD_KIND = "neat-french-cleat-wallboard"
-WALLBOARD_VALIDATOR = Draft7Validator(json.loads((ROOT / "contract/wallboard-cut-job-v1.schema.json").read_text()))
+WALLBOARD_SCHEMA = json.loads((ROOT / "contract/wallboard-cut-job-v1.schema.json").read_text())
+WALLBOARD_VALIDATOR = Draft7Validator(WALLBOARD_SCHEMA)
+WALLBOARD_BATCH_VALIDATOR = Draft7Validator(
+    json.loads((ROOT / "contract/wallboard-cut-job-v2.schema.json").read_text()),
+    registry=Registry().with_resource(WALLBOARD_SCHEMA["$id"], Resource.from_contents(WALLBOARD_SCHEMA)),
+)
 
 
 class JobError(Exception):
@@ -73,7 +79,9 @@ def read_job(body: bytes):
         raise JobError("invalid_yaml", "Use a single YAML document with unique keys and plain values.", 400) from exc
 
     wallboard = isinstance(result, dict) and result.get("kind") == WALLBOARD_KIND
-    validator = WALLBOARD_VALIDATOR if wallboard else VALIDATOR
+    validator = VALIDATOR
+    if wallboard:
+        validator = WALLBOARD_BATCH_VALIDATOR if result.get("version") == 2 else WALLBOARD_VALIDATOR
     error = next(validator.iter_errors(result), None)
     if error:
         field = ".".join(str(segment) for segment in error.path)
@@ -85,15 +93,25 @@ def read_job(body: bytes):
     return result
 
 
+def wallboards(job):
+    return job["boards"] if job["version"] == 2 else [job["board"]]
+
+
 def validate_wallboard(job):
-    stock, board = job["stock"], job["board"]
+    stock = job["stock"]
     allowance = 2 * (stock["edgeClearanceMm"] + stock["burnMm"])
-    width = math.ceil(board["widthMm"] + allowance)
-    height = math.ceil(board["heightMm"] + allowance)
-    if not any(w <= stock["widthMm"] and h <= stock["depthMm"] for w, h in ((width, height), (height, width))):
-        raise JobError("oversized_part",
-                       f"The back panel needs at least {width} × {height} mm stock (either orientation), including clearance and burn.",
-                       part_id=f"{board['id']}-back-panel")
+    ids = set()
+    for board in wallboards(job):
+        board_id = board["id"]
+        if board_id in ids:
+            raise JobError("invalid_dimensions", f"Duplicate board ID {board_id}.", part_id=board_id)
+        ids.add(board_id)
+        width = math.ceil(board["widthMm"] + allowance)
+        height = math.ceil(board["heightMm"] + allowance)
+        if not any(w <= stock["widthMm"] and h <= stock["depthMm"] for w, h in ((width, height), (height, width))):
+            raise JobError("oversized_part", f"Board {board_id}. The back panel needs at least "
+                           f"{width} × {height} mm stock (either orientation), including clearance and burn.",
+                           part_id=f"{board_id}-back-panel")
 
 
 def validate_dimensions(job):

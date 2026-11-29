@@ -1,60 +1,60 @@
-import { ArrowDownToLine, FileDown, Layers3, LoaderCircle, Ruler, Square } from 'lucide-react'
+import { ArrowDownToLine, Copy, FileDown, Layers3, LoaderCircle, Plus, Ruler, Square, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { stringify } from 'yaml'
 import {
-  WALLBOARD_HEIGHTS, WALLBOARD_HOOK_SEATS, WALLBOARD_KIND, WALLBOARD_THICKNESSES, WALLBOARD_WIDTHS,
-  wallboardFitIssue, type Wallboard, type WallboardCutJob, type WallboardHeight, type WallboardStock, type WallboardThickness,
+  WALLBOARD_HEIGHTS, WALLBOARD_THICKNESSES, WALLBOARD_WIDTHS,
+  type WallboardCutJobV1, type WallboardHeight, type WallboardStock, type WallboardThickness,
 } from '../shared/wallboard'
 import { AboutLink, AppPicker, wallboardApp } from './app-picker'
 import { requestCutSheets, useExportCooldown } from './cut-sheets'
 import { readDraft, writeDraft } from './drafts'
 import { download, ExportDialog, NumberField, type CutSheetExport } from './editor-controls'
 import { useGoogleAccount } from './google-account'
+import {
+  MAX_CLEAT_ROWS, MAX_RAIL_LENGTH_MM, WALLBOARD_DRAFT_KEY, canPlaceWallboard, editWallboard, firstWallboardPosition,
+  makeWallboardDraft, newWallboard, resizeCleatWall, restoreWallboardDraft, wallboardCutSelection,
+  type CleatWall, type WallboardDraft, type WallboardPosition, type WorkspaceBoard,
+} from './wallboard-project'
+import { WallboardView } from './wallboard-view'
 import './style.css'
 
-const draftKey = 'wallboard-draft'
 const archiveName = 'plyfinity-wallboard-cut-sheets.zip'
 
-function makeJob(): WallboardCutJob {
-  return {
-    version: 1, kind: WALLBOARD_KIND,
-    stock: { widthMm: 300, depthMm: 300, thicknessMm: 6, burnMm: 0.1, edgeClearanceMm: 3, partSpacingMm: 2 },
-    board: { id: `wallboard-${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`, widthMm: 150, heightMm: 282, cleatCount: 1 },
-  }
-}
+function PositionControls({ board, wall, place, findSpace }: {
+  board: WorkspaceBoard; wall: CleatWall
+  place: (at: WallboardPosition) => void; findSpace: () => void
+}) {
+  const [at, setAt] = useState<WallboardPosition>(board.position ?? { topRow: 0, leftMm: 0 })
+  useEffect(() => { setAt(board.position ?? { topRow: 0, leftMm: 0 }) }, [board.position])
+  const available = Math.max(0, wall.rowCount - board.cleatCount + 1)
+  const topRow = Math.min(at.topRow, Math.max(0, available - 1))
+  const maxLeft = Math.max(0, wall.lengthMm - board.widthMm)
+  const leftMm = Math.min(at.leftMm, maxLeft)
 
-function WallboardPreview({ board, stock }: { board: Wallboard; stock: WallboardStock }) {
-  const { widthMm: width, heightMm: height, cleatCount } = board
-  return <section className="view-panel wallboard-preview" aria-label="Wallboard preview">
-    <div className="view-toolbar">
-      <div className="view-title"><span className="live-marker" /><h2>Wallboard preview</h2></div>
-      <span className="wallboard-view-label">Front view</span>
+  return <>
+    <div className="wallboard-fields">
+      <label className="number-field"><span>Top hook row</span>
+        <select className="wallboard-select" value={available ? topRow : ''} disabled={!available}
+          onChange={event => setAt({ ...at, topRow: Number(event.target.value) })}>
+          {!available && <option value="">Needs two rows</option>}
+          {Array.from({ length: available }, (_, row) => <option key={row} value={row}>Row {row + 1}</option>)}
+        </select>
+      </label>
+      <NumberField label="Left position" min={0} max={maxLeft} unit="mm" value={leftMm}
+        onCommit={next => setAt({ ...at, leftMm: next })} />
     </div>
-    <div className="wallboard-stage">
-      <svg viewBox={`-35 -32 ${width + 70} ${height + 56}`} role="img"
-        aria-label={`${height} mm high by ${width} mm wide. ${cleatCount} hook ${cleatCount === 1 ? 'row' : 'rows'}.`}>
-        <rect className="wallboard-outline" width={width} height={height} />
-        <path className="wallboard-dimensions" d={`M0 -8v-7m0 3.5h${width}m0 -3.5v7 M-8 0h-7m3.5 0v${height}m-3.5 0h7`} />
-        <text x={width / 2} y={-18} textAnchor="middle">{width} mm</text>
-        <text x={-19} y={height / 2} textAnchor="middle" transform={`rotate(-90 -19 ${height / 2})`}>{height} mm</text>
-        {WALLBOARD_HOOK_SEATS.slice(0, cleatCount).map(seat => <g key={seat} className="wallboard-hook-guide">
-          <line x1={9} y1={seat} x2={width - 9} y2={seat} />
-          <circle cx={9} cy={seat} r={2.5} />
-          <circle cx={width - 9} cy={seat} r={2.5} />
-        </g>)}
-      </svg>
+    <div className="wallboard-position-actions">
+      <button type="button" className="secondary" disabled={!available || board.widthMm > wall.lengthMm}
+        onClick={() => place({ topRow, leftMm })}>{board.position ? 'Move board' : 'Place board'}</button>
+      {!board.position && <button type="button" className="secondary" onClick={findSpace}>Find space</button>}
     </div>
-    <div className="view-meta">
-      <span><strong>{height} × {width}</strong> mm board</span>
-      <span><strong>{cleatCount}</strong> hook {cleatCount === 1 ? 'row' : 'rows'}</span>
-      <span><strong>{stock.thicknessMm} mm</strong> plywood</span>
-    </div>
-  </section>
+  </>
 }
 
 function App() {
-  const [job, setJob] = useState(makeJob)
+  const [draft, setDraft] = useState(makeWallboardDraft)
+  const [selected, setSelected] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
   const [storage, setStorage] = useState('Loading draft')
   const [busy, setBusy] = useState(false)
@@ -67,8 +67,9 @@ function App() {
 
   useEffect(() => {
     let active = true
-    void readDraft<WallboardCutJob>(draftKey).then(saved => {
-      if (active && saved?.version === 1 && saved.kind === WALLBOARD_KIND && saved.stock && saved.board) setJob(saved)
+    void readDraft<WallboardDraft | WallboardCutJobV1>(WALLBOARD_DRAFT_KEY).then(saved => {
+      const restored = restoreWallboardDraft(saved)
+      if (active && restored) setDraft(restored)
     }).catch(() => { if (active) setStorage('Storage unavailable') })
       .finally(() => { if (active) setReady(true) })
     return () => { active = false }
@@ -77,24 +78,56 @@ function App() {
   useEffect(() => {
     if (!ready) return
     let active = true
-    pendingSave.current = writeDraft(draftKey, job)
+    pendingSave.current = writeDraft(WALLBOARD_DRAFT_KEY, draft)
       .then(() => { if (active) setStorage('Saved on this device') })
       .catch(() => { if (active) setStorage('Storage unavailable') })
     return () => { active = false }
-  }, [ready, job])
+  }, [ready, draft])
 
-  const { board, stock } = job
-  const fitIssue = wallboardFitIssue(job)
+  const { wall, boards, stock } = draft
+  const board = boards.find(entry => entry.id === selected) ?? boards[0]
+  const { job, selection, fitIssues, selectionIssue } = wallboardCutSelection(draft)
+  const firstOversized = selection.find(entry => fitIssues.has(entry.id))
+  const stockIssue = firstOversized && `${firstOversized.name}. ${fitIssues.get(firstOversized.id)}`
 
-  function updateBoard(change: Partial<Wallboard>) {
+  function save(next: WallboardDraft) {
     setNotice('')
     setStorage('Saving draft…')
-    setJob(previous => ({ ...previous, board: { ...previous.board, ...change } }))
+    setDraft(next)
+  }
+  function updateBoard(change: Partial<Omit<WorkspaceBoard, 'id'>>) {
+    if (board) save(editWallboard(draft, board.id, change))
+  }
+  function selectBoard(id: string) {
+    setNotice('')
+    setSelected(id)
+  }
+  function addBoard(source?: WorkspaceBoard) {
+    const next = newWallboard(draft, source)
+    save({ ...draft, boards: [...boards, next] })
+    setSelected(next.id)
+  }
+  function placeBoard(id: string, at: WallboardPosition) {
+    if (!ready) return
+    const target = boards.find(entry => entry.id === id)
+    if (!target) return
+    if (!canPlaceWallboard(wall, boards, target, at)) {
+      setNotice('That position overlaps another board or falls outside the cleat rows.')
+      return
+    }
+    save(editWallboard(draft, id, { position: at }))
+  }
+  function findSpace() {
+    if (!board) return
+    const at = firstWallboardPosition(wall, boards, board)
+    if (at) placeBoard(board.id, at)
+    else setNotice('No open position fits this board.')
+  }
+  function updateWall(change: Partial<CleatWall>) {
+    save(resizeCleatWall(draft, { ...wall, ...change }))
   }
   function updateStock(change: Partial<WallboardStock>) {
-    setNotice('')
-    setStorage('Saving draft…')
-    setJob(previous => ({ ...previous, stock: { ...previous.stock, ...change } }))
+    save({ ...draft, stock: { ...stock, ...change } })
   }
   function jobYaml() {
     return stringify(job, { aliasDuplicateObjects: false })
@@ -127,30 +160,75 @@ function App() {
       <h1 className="app-title">{wallboardApp.name}</h1>
       <div className="wallboard-draft-state"><span className="save-state"><span />{storage}</span></div>
       <div className="work-area wallboard-work-area">
-        <aside className="sidebar" aria-label="Wallboard and stock settings">
+        <aside className="sidebar" aria-label="Wall, wallboards, and stock settings">
           <section className="sidebar-section">
-            <div className="section-title"><span className="section-icon"><Ruler size={17} /></span><h2>Wallboard</h2></div>
-            <div className="wallboard-fields">
-              <label className="number-field"><span>Board height</span>
-                <select className="wallboard-select" value={board.heightMm} disabled={!ready} onChange={event => {
-                  const heightMm = Number(event.target.value) as WallboardHeight
-                  updateBoard({ heightMm, cleatCount: heightMm === 282 ? 1 : 2 })
-                }}>
-                  {WALLBOARD_HEIGHTS.map(height => <option key={height} value={height}>{height} mm</option>)}
-                </select>
-              </label>
-              <label className="number-field"><span>Board width</span>
-                <select className="wallboard-select" value={board.widthMm} disabled={!ready}
-                  onChange={event => updateBoard({ widthMm: Number(event.target.value) })}>
-                  {WALLBOARD_WIDTHS.map(width => <option key={width} value={width}>{width} mm</option>)}
-                </select>
-              </label>
+            <div className="section-title"><span className="section-icon"><Ruler size={17} /></span><h2>Wall</h2></div>
+            <fieldset className="wallboard-settings wallboard-wall-fields" disabled={!ready}>
+              <NumberField label="Cleat rows" min={1} max={MAX_CLEAT_ROWS} value={wall.rowCount} onCommit={rowCount => updateWall({ rowCount })} />
+              <NumberField label="Rail length" min={54} max={MAX_RAIL_LENGTH_MM} unit="mm" value={wall.lengthMm}
+                onCommit={lengthMm => updateWall({ lengthMm })} />
+            </fieldset>
+          </section>
+          <section className="sidebar-section wallboard-list-section" aria-labelledby="wallboard-list-heading">
+            <div className="section-title wallboard-list-title">
+              <span className="section-icon"><Layers3 size={17} /></span><h2 id="wallboard-list-heading">Wallboards</h2>
+              <button className="secondary" disabled={!ready} onClick={() => addBoard()}><Plus size={16} /> Add board</button>
             </div>
-            {board.heightMm === 282 && <label className="check-setting wallboard-second-hook">
-              <input type="checkbox" checked={board.cleatCount === 2} disabled={!ready}
-                onChange={event => updateBoard({ cleatCount: event.target.checked ? 2 : 1 })} />
-              <span>Add a second hook row</span>
-            </label>}
+            <ul className="wallboard-list">
+              {boards.map(entry => <li key={entry.id} className="wallboard-card" data-active={board?.id === entry.id}>
+                <button type="button" className="wallboard-select-board" aria-pressed={board?.id === entry.id} disabled={!ready}
+                  onClick={() => selectBoard(entry.id)}>
+                  <span className="wallboard-name">{entry.name}</span>
+                  <span className="wallboard-card-meta">{entry.widthMm} × {entry.heightMm} mm · {
+                    entry.position ? `Row ${entry.position.topRow + 1}` : 'Unplaced'}</span>
+                  {fitIssues.has(entry.id) && <span className="wallboard-card-issue">Needs larger stock</span>}
+                </button>
+                <label className="check-setting wallboard-output">
+                  <input type="checkbox" aria-label={`Output ${entry.name}`} checked={entry.output} disabled={!ready}
+                    onChange={event => save(editWallboard(draft, entry.id, { output: event.target.checked }))} />
+                  <span>Output</span>
+                </label>
+              </li>)}
+            </ul>
+            {board && <fieldset key={board.id} className="wallboard-settings wallboard-board-editor" disabled={!ready}>
+              <div className="wallboard-edit-header">
+                <label className="number-field name-field"><span>Board name</span>
+                  <input type="text" defaultValue={board.name} maxLength={40} title="Engraved on the back panel" onBlur={event => {
+                    const name = event.currentTarget.value.trim() || board.name
+                    event.currentTarget.value = name
+                    if (name !== board.name) updateBoard({ name })
+                  }} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }} />
+                </label>
+                <button className="icon-button" aria-label="Duplicate board" title="Duplicate board" onClick={() => addBoard(board)}><Copy size={16} /></button>
+                <button className="icon-button" aria-label="Remove board" title="Remove board" onClick={() => {
+                  const remaining = boards.filter(entry => entry.id !== board.id)
+                  save({ ...draft, boards: remaining })
+                  setSelected(remaining[0]?.id ?? null)
+                }}><Trash2 size={16} /></button>
+              </div>
+              <div className="wallboard-fields">
+                <label className="number-field"><span>Board height</span>
+                  <select className="wallboard-select" value={board.heightMm} onChange={event => {
+                    const heightMm = Number(event.target.value) as WallboardHeight
+                    updateBoard({ heightMm, cleatCount: heightMm === 282 ? 1 : 2 })
+                  }}>
+                    {WALLBOARD_HEIGHTS.map(height => <option key={height} value={height}>{height} mm</option>)}
+                  </select>
+                </label>
+                <label className="number-field"><span>Board width</span>
+                  <select className="wallboard-select" value={board.widthMm}
+                    onChange={event => updateBoard({ widthMm: Number(event.target.value) })}>
+                    {WALLBOARD_WIDTHS.map(width => <option key={width} value={width}>{width} mm</option>)}
+                  </select>
+                </label>
+              </div>
+              {board.heightMm === 282 && <label className="check-setting">
+                <input type="checkbox" checked={board.cleatCount === 2}
+                  onChange={event => updateBoard({ cleatCount: event.target.checked ? 2 : 1 })} />
+                <span>Add a second hook row</span>
+              </label>}
+              <PositionControls board={board} wall={wall} place={at => placeBoard(board.id, at)} findSpace={findSpace} />
+            </fieldset>}
           </section>
           <section className="sidebar-section">
             <div className="section-title"><span className="section-icon"><Square size={17} /></span><h2>Stock panel</h2></div>
@@ -173,25 +251,25 @@ function App() {
             </fieldset>
           </section>
         </aside>
-        <WallboardPreview board={board} stock={stock} />
+        <WallboardView draft={draft} selected={board?.id ?? null} select={selectBoard} place={placeBoard} />
       </div>
       <section className="export-bar" aria-label="Cut job">
         <div className="export-title"><span className="section-icon"><Layers3 size={19} /></span>
-          <div><h2>Cut job</h2><p>Back panel, two single-layer sides, two braces</p></div>
+          <div><h2>Cut job</h2><p>{selection.length} {selection.length === 1 ? 'wallboard' : 'wallboards'} selected for cutting</p></div>
         </div>
         <div className="export-actions">
-          <button className="secondary" disabled={!ready} onClick={() =>
+          <button className="secondary" disabled={!ready || !!selectionIssue} onClick={() =>
             download(new Blob([jobYaml()], { type: 'application/yaml' }), 'plyfinity-wallboard-cut-job.yaml')}>
             <FileDown size={17} /> Download YAML
           </button>
-          <button className="primary" disabled={!ready || busy || accountPending || !!fitIssue || !!limitNotice}
+          <button className="primary" disabled={!ready || busy || accountPending || !!selectionIssue || !!stockIssue || !!limitNotice}
             onClick={() => void generateSheets()}>
             {busy ? <LoaderCircle size={18} className="spinner" /> : <ArrowDownToLine size={18} />}
             {busy ? 'Generating sheets…' : 'Generate cut sheets'}
           </button>
         </div>
       </section>
-      <p className="notice" role="status">{notice || fitIssue || limitNotice}</p>
+      <p className="notice" role="status">{notice || selectionIssue || stockIssue || limitNotice}</p>
     </main>
     {result && <ExportDialog result={result} close={() => setResult(null)} filename={archiveName} />}
   </>

@@ -15,13 +15,15 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import yaml
 
-from .contract import JobError, MAX_ARCHIVE, ROOT, WALLBOARD_KIND, read_job
+from .contract import JobError, MAX_ARCHIVE, ROOT, WALLBOARD_KIND, read_job, wallboards
+from .engrave import board_name_path
 
 SVG = "http://www.w3.org/2000/svg"
 ET.register_namespace("", SVG)
 BOXES_REVISION = (ROOT / "BOXES_REVISION").read_text().strip()
 ENGINE_REVISION = os.environ.get("PLYFINITY_ENGINE_REVISION") or hashlib.sha256(b"".join(
-    path.read_bytes() for relative in ("plyengine/*.py", "patches/*.patch", "contract/*.json", "requirements.txt", "BOXES_REVISION")
+    path.read_bytes() for relative in ("plyengine/*.py", "plyengine/fonts/*.ttf", "patches/*.patch", "contract/*.json",
+                                      "requirements.txt", "BOXES_REVISION")
     for path in sorted(ROOT.glob(relative))
 )).hexdigest()[:16]
 MAX_SHEETS = 75
@@ -46,10 +48,14 @@ def boxes_cli(arguments, cwd, deadline):
 
 def generator_entries(job):
     if job.get("kind") == WALLBOARD_KIND:
-        board = job["board"]
-        return [("NeatFrenchCleatWallboard", {
-            "x": board["widthMm"], "y": board["heightMm"], "cleat_count": board["cleatCount"],
-        }, {"boardId": board["id"]})]
+        sources = []
+        for board in wallboards(job):
+            source = {"boardId": board["id"]}
+            if board.get("name"):
+                source["boardName"] = board["name"]
+            args = {"x": board["widthMm"], "y": board["heightMm"], "cleat_count": board["cleatCount"]}
+            sources.append(("NeatFrenchCleatWallboard", args, source))
+        return sources
     stock = job["stock"]
     usable = [extent - 2 * stock["edgeClearanceMm"] for extent in (stock["widthMm"], stock["depthMm"])]
     # Dovetail depth is 0.3 times thickness. Reserve a protrusion and the
@@ -225,6 +231,14 @@ def export(job_yaml, output_format="svg"):
                                 else f"translate({-left:.8f} {-top:.8f})"))
                 group = ET.SubElement(svg, f"{{{SVG}}}g", id=part["id"], transform=transform,
                                       style="fill:none;stroke-linecap:round;stroke-linejoin:round")
+                if part.get("role") == "back-panel" and part.get("boardName"):
+                    try:
+                        engraving = board_name_path(part["boardName"], item["bbox"], stock["thicknessMm"])
+                    except ValueError as exc:
+                        raise JobError("invalid_dimensions", f"Board {part['boardId']}. {exc}", part_id=part["id"]) from exc
+                    if engraving:
+                        paths = [*paths, ET.Element(f"{{{SVG}}}path", d=engraving, stroke="rgb(0,255,0)",
+                                                     attrib={"stroke-width": "0.1"})]
                 for path in paths:
                     operation = "etch" if is_etch(path) else "cut"
                     ET.SubElement(group, f"{{{SVG}}}path", {"d": path.get("d"), "data-operation": operation,

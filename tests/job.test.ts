@@ -9,6 +9,26 @@ import { canPlace, cutSelection, footprint, makeProject, resizeDrawer, toCutJob,
 
 const yaml = readFileSync('engine/fixtures/mixed-drawers.yaml', 'utf8')
 const wallboardYaml = readFileSync('engine/fixtures/wallboard.yaml', 'utf8')
+const wallboardBatchYaml = readFileSync('engine/fixtures/mixed-wallboards.yaml', 'utf8')
+
+test('wallboard batches use the same fabrication rules and report the offending board', () => {
+  const job = parseWallboardJob(Buffer.from(wallboardBatchYaml))
+  assert.equal(job.version, 2)
+  if (job.version !== 2) return
+  assert.deepEqual(job.boards.map(board => board.id), ['short-board', 'tall-board'])
+  assert.deepEqual(job.boards.map(board => board.name), ['Étage & small tools', 'Sockets'])
+  const parseBatch = (change: Partial<typeof job>) => parseWallboardJob(Buffer.from(engineYaml({ ...job, ...change })))
+  assert.throws(() => parseBatch({ stock: { ...job.stock, depthMm: 300 } }), (error: unknown) =>
+    error instanceof ApiError && error.code === 'oversized_part' && error.partId === 'tall-board-back-panel' &&
+    error.message.includes('tall-board'))
+  assert.throws(() => parseBatch({ boards: [job.boards[0], { ...job.boards[1], id: 'short-board' }] }), /Duplicate board ID/)
+  assert.throws(() => parseBatch({ boards: [] }), /Invalid job field/)
+  assert.throws(() => parseBatch({ boards: Array.from({ length: 25 }, (_, index) => ({ ...job.boards[0], id: `board-${index}` })) }),
+    /must NOT have more than 24 items/)
+  for (const name of ['A\nB', 'A'.repeat(41)]) {
+    assert.throws(() => parseBatch({ boards: [{ ...job.boards[0], name }] }), /Invalid job field \/boards\/0\/name/)
+  }
+})
 
 test('wallboard jobs accept both stock thicknesses and require taller stock or rotation', () => {
   const job = parseWallboardJob(Buffer.from(wallboardYaml))

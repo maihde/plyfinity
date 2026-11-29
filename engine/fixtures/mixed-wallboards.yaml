@@ -1,0 +1,12 @@
+version: 2
+kind: neat-french-cleat-wallboard
+stock:
+  widthMm: 300
+  depthMm: 470
+  thicknessMm: 3
+  burnMm: 0.1
+  edgeClearanceMm: 3
+  partSpacingMm: 2
+boards:
+  - {id: short-board, widthMm: 150, heightMm: 282, cleatCount: 1, name: 'Étage & small tools'}
+  - {id: tall-board, widthMm: 222, heightMm: 462, cleatCount: 2, name: 'Sockets'}
