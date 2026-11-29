@@ -77,16 +77,23 @@ def test_wallboard_dimensions_hooks_and_stock_specific_joinery(tmp_path, thickne
         assert all(hi - lo == pytest.approx(10) for lo, hi in slopes)
         tabs = relative(straight_spans(side, top), r if flip else l, -1 if flip else 1)
         assert tabs == side_joints
+        seat_edge = straight_spans(side, bottom - thickness)
+        assert relative(seat_edge, r if flip else l, -1 if flip else 1) == [(0, thickness)]
+        seat_corner = straight_spans(side, r - thickness if flip else l + thickness, vertical=True)
+        seat_spans = relative(seat_corner, bottom, -1)
+        assert [span for span in seat_spans if span[0] == 0] == [(0, thickness)]
 
-    for role in ("top-brace", "bottom-brace"):
-        brace, = parts[role]
-        l, r, top, bottom = brace.bbox()
-        assert sorted((r - l, bottom - top)) == pytest.approx([6 + thickness, width - 2 * thickness])
-        if r - l > bottom - top:
-            tabs = relative(straight_spans(brace, top), l - thickness)
-        else:
-            tabs = relative(straight_spans(brace, l, vertical=True), top - thickness)
-        assert tabs == brace_joints
+    top_brace, = parts["top-brace"]
+    l, r, top, bottom = top_brace.bbox()
+    assert (r - l, bottom - top) == pytest.approx((width, 18 + thickness))
+    assert relative(straight_spans(top_brace, top), l) == brace_joints
+    for x in (l, r):
+        assert relative(straight_spans(top_brace, x, vertical=True), bottom, -1) == [(0, thickness)]
+
+    bottom_brace, = parts["bottom-brace"]
+    l, r, top, bottom = bottom_brace.bbox()
+    assert (r - l, bottom - top) == pytest.approx((width - 2 * thickness, 6 + thickness))
+    assert relative(straight_spans(bottom_brace, top), l - thickness) == brace_joints
 
 
 def test_wallboard_requires_continuous_stock_and_packs_rotated_when_needed():

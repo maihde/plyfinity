@@ -1,9 +1,9 @@
 diff --git a/boxes/generators/neatfrenchcleatwallboard.py b/boxes/generators/neatfrenchcleatwallboard.py
 new file mode 100644
-index 0000000..809e5d6
+index 0000000..864e8c3
 --- /dev/null
 +++ b/boxes/generators/neatfrenchcleatwallboard.py
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,101 @@
 +# SPDX-License-Identifier: GPL-3.0-or-later
 +import math
 +
@@ -18,7 +18,7 @@ index 0000000..809e5d6
 +    hook_seats = (30, 174)
 +    finger_width = 6
 +    side_depth = 18
-+    brace_depth = 6
++    bottom_brace_depth = 6
 +
 +    def __init__(self):
 +        super().__init__()
@@ -80,16 +80,28 @@ index 0000000..809e5d6
 +        panel = [*bottom[:-1], *reversed(right[1:]), *reversed(top[1:]), *left[:-1]]
 +        self.draw_profile(panel, "right", "Back panel")
 +        rear_web = 12
-+        rear = [(rear_web, 0)]
++        # The upper rear corner of each side seats the end tab of the top brace.
++        rear = [(stock, 0), (stock, stock), (0, stock)]
 +        for seat in self.hook_seats[:rows]:
-+            top, tip = seat - 24, seat + 10
-+            rear.extend(((rear_web, top), (0, top), (0, tip), (2, tip), (rear_web, seat)))
++            if seat != self.hook_seats[0]:
++                shoulder = seat - 24
++                rear.extend(((rear_web, shoulder), (0, shoulder)))
++            tip = seat + 10
++            rear.extend(((0, tip), (2, tip), (rear_web, seat)))
 +        rear.append((rear_web, height))
 +        side = [*self.finger_edge(height, side_starts, self.side_depth, self.side_depth + stock), *reversed(rear)]
 +        self.draw_profile(side, "right", "Left side")
 +        self.draw_profile(side, "right mirror", "Right side")
 +
-+        brace = [*self.finger_edge(brace_width, brace_starts, self.brace_depth, self.brace_depth + stock),
-+                 (0, brace_width), (0, 0)]
-+        self.draw_profile(brace, "right", "Top brace")
-+        self.draw_profile(brace, "right", "Bottom brace")
++        # The front fingers still sit between the sides. The rear of the brace
++        # reaches across their full width to form a one-thickness tab at each end.
++        top_fingers = self.finger_edge(brace_width, brace_starts, self.side_depth, self.side_depth + stock)
++        top_brace = [(0, 0), (0, width), (stock, width), (stock, width - stock),
++                    *((depth, stock + along) for depth, along in reversed(top_fingers)),
++                    (stock, stock), (stock, 0)]
++        self.draw_profile(top_brace, "right", "Top brace")
++
++        bottom_depth = self.bottom_brace_depth
++        bottom_brace = [*self.finger_edge(brace_width, brace_starts, bottom_depth, bottom_depth + stock),
++                        (0, brace_width), (0, 0)]
++        self.draw_profile(bottom_brace, "right", "Bottom brace")
