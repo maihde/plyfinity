@@ -16,6 +16,10 @@ export type WallboardCutJobV1 = WallboardJobStock & { version: 1; board: Wallboa
 export type WallboardCutJobV2 = WallboardJobStock & { version: 2; boards: Wallboard[] }
 export type WallboardCutJob = WallboardCutJobV1 | WallboardCutJobV2
 
+export function wallboardsIn(job: WallboardCutJob): Wallboard[] {
+  return job.version === 2 ? job.boards : [job.board]
+}
+
 export function wallboardFitIssue(board: Wallboard, stock: WallboardStock) {
   const allowance = 2 * (stock.edgeClearanceMm + stock.burnMm)
   const width = Math.ceil(board.widthMm + allowance)

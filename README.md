@@ -2,6 +2,8 @@
 
 Plan Gridfinity drawers and arrange laser-cut trays, or lay out multiple Neat French Cleat wallboards on adjustable rails and cut them from 3 mm or 6 mm plywood. Use the PlyFinity menu to switch planners. Drafts save in the browser. The export ZIP includes one 1:1 SVG per sheet plus a manifest with placement, part ownership, and engine revision.
 
+In the wallboard planner, **Upload YAML** reopens a wallboard cut job. Confirm the import to replace the boards and stock settings. The planner keeps the current rail dimensions and places imported boards where they fit.
+
 ## Run locally
 
 With Docker Desktop using Linux containers, run `docker compose up --build` and open [the local editor](http://127.0.0.1:5173). The stack uses the real engine with local authentication adapters and needs no cloud credentials. Stop it with `docker compose down`.

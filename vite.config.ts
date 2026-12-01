@@ -4,6 +4,7 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react()],
+  optimizeDeps: { include: ['ajv'] },
   build: {
     rollupOptions: {
       input: ['index.html', 'about.html', 'neat-french-cleat.html'].map(page => resolve(import.meta.dirname, page)),

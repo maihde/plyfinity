@@ -1,6 +1,6 @@
 import {
-  MAX_WALLBOARDS_PER_EXPORT, WALLBOARD_HOOK_SEATS, WALLBOARD_KIND, wallboardFitIssue,
-  type Wallboard, type WallboardCutJobV1, type WallboardCutJobV2, type WallboardStock,
+  MAX_WALLBOARDS_PER_EXPORT, WALLBOARD_HOOK_SEATS, WALLBOARD_KIND, wallboardFitIssue, wallboardsIn,
+  type Wallboard, type WallboardCutJob, type WallboardCutJobV1, type WallboardCutJobV2, type WallboardStock,
 } from '../shared/wallboard'
 
 export const CLEAT_PITCH = WALLBOARD_HOOK_SEATS[1] - WALLBOARD_HOOK_SEATS[0]
@@ -72,15 +72,21 @@ export function makeWallboardDraft(): WallboardDraft {
   return { ...draft, boards: [newWallboard(draft)] }
 }
 
+export function wallboardDraftFromJob(job: WallboardCutJob, wall: CleatWall = defaultWall): WallboardDraft {
+  const boards: WorkspaceBoard[] = []
+  for (const [index, board] of wallboardsIn(job).entries()) {
+    boards.push({
+      ...board, name: board.name?.trim() || `Wallboard ${index + 1}`, output: true,
+      position: firstWallboardPosition(wall, boards, board),
+    })
+  }
+  return { version: 2, wall: { ...wall }, stock: job.stock, boards }
+}
+
 export function restoreWallboardDraft(saved: WallboardDraft | WallboardCutJobV1 | undefined) {
   if (saved?.version === 2 && saved.wall && saved.stock && Array.isArray(saved.boards)) return saved
   if (saved?.version === 1 && saved.kind === WALLBOARD_KIND && saved.stock && saved.board) {
-    const wall = { ...defaultWall }
-    const board: WorkspaceBoard = {
-      ...saved.board, name: saved.board.name?.trim() || 'Wallboard 1', output: true,
-      position: firstWallboardPosition(wall, [], saved.board),
-    }
-    return { version: 2, stock: saved.stock, wall, boards: [board] } satisfies WallboardDraft
+    return wallboardDraftFromJob(saved)
   }
   return undefined
 }

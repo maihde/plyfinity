@@ -6,11 +6,10 @@ import { getFirestore } from 'firebase-admin/firestore'
 import { createEngine, type Engine } from './engine'
 import { ExportRateLimitError, reserveExport } from './export-quota'
 import { ApiError, parseJob, parseWallboardJob } from './job'
+import { MAX_CUT_JOB_BYTES } from '../shared/cut-job-yaml'
 import type { CutJob } from '../shared/job'
 import type { WallboardCutJob } from '../shared/wallboard'
 import { addPurchases } from './purchases'
-
-const maxBody = 64 * 1024
 
 export function makeServer(engine: Engine, env: NodeJS.ProcessEnv) {
   const app = express()
@@ -54,7 +53,7 @@ export function makeServer(engine: Engine, env: NodeJS.ProcessEnv) {
     }
   }
 
-  const yamlBody = express.raw({ type: 'application/yaml', limit: maxBody, inflate: false })
+  const yamlBody = express.raw({ type: 'application/yaml', limit: MAX_CUT_JOB_BYTES, inflate: false })
   function yamlFrom(request: Request): Buffer {
     if (!Buffer.isBuffer(request.body)) throw new ApiError(415, 'invalid_content_type', 'Send an application/yaml job.')
     return request.body

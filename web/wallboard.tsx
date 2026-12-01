@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Copy, FileDown, Layers3, LoaderCircle, Plus, Ruler, Square, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, Copy, FileDown, FileUp, Layers3, LoaderCircle, Plus, Ruler, Square, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { stringify } from 'yaml'
@@ -13,7 +13,7 @@ import { download, ExportDialog, NumberField, type CutSheetExport } from './edit
 import { useGoogleAccount } from './google-account'
 import {
   MAX_CLEAT_ROWS, MAX_RAIL_LENGTH_MM, WALLBOARD_DRAFT_KEY, canPlaceWallboard, editWallboard, firstWallboardPosition,
-  makeWallboardDraft, newWallboard, resizeCleatWall, restoreWallboardDraft, wallboardCutSelection,
+  makeWallboardDraft, newWallboard, resizeCleatWall, restoreWallboardDraft, wallboardCutSelection, wallboardDraftFromJob,
   type CleatWall, type WallboardDraft, type WallboardPosition, type WorkspaceBoard,
 } from './wallboard-project'
 import { WallboardView } from './wallboard-view'
@@ -58,9 +58,11 @@ function App() {
   const [ready, setReady] = useState(false)
   const [storage, setStorage] = useState('Loading draft')
   const [busy, setBusy] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [notice, setNotice] = useState('')
   const [result, setResult] = useState<CutSheetExport | null>(null)
   const pendingSave = useRef<Promise<void> | null>(null)
+  const yamlInput = useRef<HTMLInputElement>(null)
   const waitForDraft = () => pendingSave.current ?? Promise.resolve()
   const { account, accountPending, controls: accountControls } = useGoogleAccount()
   const { limitNotice, setCooldown } = useExportCooldown(account)
@@ -90,7 +92,7 @@ function App() {
   const firstOversized = selection.find(entry => fitIssues.has(entry.id))
   const stockIssue = firstOversized && `${firstOversized.name}. ${fitIssues.get(firstOversized.id)}`
 
-  function save(next: WallboardDraft) {
+  function save(next: WallboardDraft | ((previous: WallboardDraft) => WallboardDraft)) {
     setNotice('')
     setStorage('Saving draft…')
     setDraft(next)
@@ -131,6 +133,25 @@ function App() {
   }
   function jobYaml() {
     return stringify(job, { aliasDuplicateObjects: false })
+  }
+  async function importYaml(file: File) {
+    setImporting(true)
+    setNotice('')
+    try {
+      const [{ MAX_CUT_JOB_BYTES, readCutJobYaml }, { validateWallboardJob }] = await Promise.all([
+        import('../shared/cut-job-yaml'), import('../shared/wallboard-contract'),
+      ])
+      if (file.size > MAX_CUT_JOB_BYTES) throw new Error('Choose a YAML file no larger than 64 KiB.')
+      const imported = validateWallboardJob(readCutJobYaml(new Uint8Array(await file.arrayBuffer())))
+      if (window.confirm('Replace the current wallboards and stock settings with this YAML file?')) {
+        save(previous => wallboardDraftFromJob(imported, previous.wall))
+        setSelected(null)
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? `Could not import YAML. ${error.message}` : 'Could not import YAML.')
+    } finally {
+      setImporting(false)
+    }
   }
   async function generateSheets() {
     setBusy(true)
@@ -193,7 +214,7 @@ function App() {
             {board && <fieldset key={board.id} className="wallboard-settings wallboard-board-editor" disabled={!ready}>
               <div className="wallboard-edit-header">
                 <label className="number-field name-field"><span>Board name</span>
-                  <input type="text" defaultValue={board.name} maxLength={40} title="Engraved on the back panel" onBlur={event => {
+                  <input key={board.name} type="text" defaultValue={board.name} maxLength={40} title="Engraved on the back panel" onBlur={event => {
                     const name = event.currentTarget.value.trim() || board.name
                     event.currentTarget.value = name
                     if (name !== board.name) updateBoard({ name })
@@ -258,11 +279,20 @@ function App() {
           <div><h2>Cut job</h2><p>{selection.length} {selection.length === 1 ? 'wallboard' : 'wallboards'} selected for cutting</p></div>
         </div>
         <div className="export-actions">
-          <button className="secondary" disabled={!ready || !!selectionIssue} onClick={() =>
+          <input ref={yamlInput} type="file" accept=".yaml,.yml,application/yaml,text/yaml" aria-label="Wallboard YAML file" hidden
+            onChange={event => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (file) void importYaml(file)
+            }} />
+          <button type="button" className="secondary" disabled={!ready || busy || importing} onClick={() => yamlInput.current?.click()}>
+            <FileUp size={17} /> {importing ? 'Reading YAML…' : 'Upload YAML'}
+          </button>
+          <button className="secondary" disabled={!ready || importing || !!selectionIssue} onClick={() =>
             download(new Blob([jobYaml()], { type: 'application/yaml' }), 'plyfinity-wallboard-cut-job.yaml')}>
             <FileDown size={17} /> Download YAML
           </button>
-          <button className="primary" disabled={!ready || busy || accountPending || !!selectionIssue || !!stockIssue || !!limitNotice}
+          <button className="primary" disabled={!ready || busy || importing || accountPending || !!selectionIssue || !!stockIssue || !!limitNotice}
             onClick={() => void generateSheets()}>
             {busy ? <LoaderCircle size={18} className="spinner" /> : <ArrowDownToLine size={18} />}
             {busy ? 'Generating sheets…' : 'Generate cut sheets'}
