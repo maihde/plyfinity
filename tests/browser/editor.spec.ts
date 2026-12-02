@@ -6,6 +6,62 @@ import { parse } from 'yaml'
 import { isOutputEnabled, type CutJob, type Manifest } from '../../shared/job'
 import { EXPORT_LIMIT_CODES } from '../../shared/export-limits'
 
+test('uploads Gridfinity YAML, restores the drawers, and exports the imported cut job', async ({ page }) => {
+  await page.goto('/')
+  const upload = page.getByRole('button', { name: 'Upload YAML', exact: true })
+  const name = page.getByRole('textbox', { name: 'Drawer name' })
+  await expect(upload).toBeEnabled()
+  await name.fill('Original drawer')
+  await name.press('Enter')
+  const chooseFile = async (buffer: Buffer) => {
+    const chooser = page.waitForEvent('filechooser')
+    await upload.focus()
+    await upload.press('Enter')
+    await (await chooser).setFiles({ name: 'gridfinity.yml', mimeType: 'application/yaml', buffer })
+  }
+  await chooseFile(await readFile('engine/fixtures/wallboard.yaml'))
+  await expect(page.getByRole('status')).toContainText('Could not import Gridfinity YAML')
+  await expect(name).toHaveValue('Original drawer')
+
+  const fixture = await readFile('engine/fixtures/mixed-drawers.yaml')
+  page.once('dialog', dialog => dialog.dismiss())
+  await chooseFile(fixture)
+  await expect(upload).toBeEnabled()
+  await expect(name).toHaveValue('Original drawer')
+  page.once('dialog', dialog => dialog.accept())
+  await chooseFile(fixture)
+  await expect(name).toHaveValue('Drawer 1')
+  await expect(page.getByRole('spinbutton', { name: 'Sheet depth' })).toHaveValue('200')
+  await page.getByRole('button', { name: 'Top view' }).click()
+  await expect(page.getByRole('button', { name: 'Select Tray 1 on plan', exact: true })).toHaveAttribute('aria-description', 'Column 1, row 1')
+  await expect(page.getByRole('button', { name: 'Select Tray 2 on plan', exact: true })).toHaveAttribute('aria-description', 'Column 3, row 1')
+  await page.getByRole('button', { name: 'Drawer 2', exact: true }).click()
+  await expect(page.getByRole('spinbutton', { name: 'Width', exact: true })).toHaveValue('169')
+  await expect(page.getByText('Saved on this device')).toBeVisible()
+  await page.reload()
+  await expect(name).toHaveValue('Drawer 2')
+  await expect(page.getByRole('region', { name: 'Cut job' })).toContainText('2 baseplates · 3 trays')
+
+  const downloaded = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download YAML' }).click()
+  const download = await downloaded
+  const savedYaml = await readFile((await download.path())!)
+  const job = parse(savedYaml.toString()) as CutJob
+  const expected = parse(fixture.toString()) as CutJob
+  expect(job.stock).toEqual(expected.stock)
+  expect(job.bases).toEqual(expected.bases.map(base => ({ ...base, baseType: 'standard', cutPads: false })))
+  await page.getByRole('button', { name: 'Drawer 1', exact: true }).click()
+  await name.fill('Edited after import')
+  await name.press('Enter')
+  page.once('dialog', dialog => dialog.accept())
+  await chooseFile(savedYaml)
+  await expect(name).toHaveValue('Drawer 1')
+  const generated = page.waitForResponse(response => response.url().endsWith('/api/v1/cut-jobs'))
+  await page.getByRole('button', { name: 'Generate cut sheets' }).click()
+  expect((await generated).ok()).toBe(true)
+  await expect(page.getByRole('dialog')).toContainText('4 sheets')
+})
+
 test('arranges, saves and generates real cut sheets for two drawers', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Gridfinity Drawers', exact: true })).toBeVisible()

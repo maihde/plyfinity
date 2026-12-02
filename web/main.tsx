@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Box, ChevronDown, CircleHelp, Copy, Crosshair, FileDown,
+  ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Box, ChevronDown, CircleHelp, Copy, Crosshair, FileDown, FileUp,
   Grid2X2, Layers3, LoaderCircle, Maximize, Minus, MousePointer2, Plus, RotateCw, Settings2, Trash2, X,
 } from 'lucide-react'
 import { AboutLink, AppPicker, gridfinityApp } from './app-picker'
@@ -12,7 +12,7 @@ import { BASE_TYPES, dividerLayoutFits, dividerLimits, HEIGHT_UNIT_MM, isOutputE
 import { EXPORT_LIMITS } from '../shared/export-limits'
 import { appCheckHeaders, paidEnabled, userHeaders } from './cloud'
 import {
-  canPlace, colorFor, cutSelection, firstPosition, grid, id, jobYaml, loadDraft, makeProject, newDrawer, resizeDrawer, saveDraft, trayDividerLayout, trayHeightInU,
+  canPlace, colorFor, cutSelection, firstPosition, grid, id, jobYaml, loadDraft, makeProject, newDrawer, projectFromCutJob, resizeDrawer, saveDraft, trayDividerLayout, trayHeightInU,
   type Drawer, type Position, type Project, type Tray,
 } from './project'
 import './style.css'
@@ -63,6 +63,7 @@ function App() {
   const [planScale, setPlanScale] = useState(1)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [purchases, setPurchases] = useState<PurchaseItem[] | null>(null)
   const { account, accountPending, controls: accountControls } = useGoogleAccount(() => setPurchases(null))
   const { limitNotice, setCooldown } = useExportCooldown(account)
@@ -71,6 +72,7 @@ function App() {
   const [storage, setStorage] = useState('Loading draft')
   const [stockExpanded, setStockExpanded] = useState(false)
   const pendingDraftSave = useRef<Promise<void> | null>(null)
+  const yamlInput = useRef<HTMLInputElement>(null)
   const waitForDraft = () => pendingDraftSave.current ?? Promise.resolve()
 
   useEffect(() => {
@@ -148,6 +150,26 @@ function App() {
   }
   function stockChange(key: keyof Stock, value: number) {
     setProject(previous => ({ ...previous, stock: { ...previous.stock, [key]: value } }))
+  }
+  async function importYaml(file: File) {
+    setImporting(true)
+    setNotice('')
+    try {
+      const [{ MAX_CUT_JOB_BYTES, readCutJobYaml }, { validateGridfinityJob }] = await Promise.all([
+        import('../shared/cut-job-yaml'), import('../shared/gridfinity-contract'),
+      ])
+      if (file.size > MAX_CUT_JOB_BYTES) throw new Error('Choose a YAML file no larger than 64 KiB.')
+      const job = validateGridfinityJob(readCutJobYaml(new Uint8Array(await file.arrayBuffer())))
+      if (window.confirm('Replace the current Gridfinity project and stock settings with this YAML file? Trays will be placed automatically.')) {
+        setProject(projectFromCutJob(job))
+        setStorage('Saving draft…')
+        setSelected(null)
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? `Could not import Gridfinity YAML. ${error.message}` : 'Could not import Gridfinity YAML.')
+    } finally {
+      setImporting(false)
+    }
   }
   async function createSheets() {
     try {
@@ -249,7 +271,7 @@ function App() {
             </div>
             <label className="number-field name-field">
               <span>Drawer name</span>
-              <input key={drawer.id} type="text" defaultValue={drawer.name} maxLength={40} disabled={!ready}
+              <input key={`${drawer.id}:${drawer.name}`} type="text" defaultValue={drawer.name} maxLength={40} disabled={!ready}
                 onBlur={event => {
                   const name = event.currentTarget.value.trim() || drawer.name
                   event.currentTarget.value = name
@@ -410,12 +432,21 @@ function App() {
         <div className="export-title"><span className="section-icon"><Layers3 size={19} /></span><div><h2>Cut job</h2>
           <p aria-live="polite">{outputBases} {outputBases === 1 ? 'baseplate' : 'baseplates'} · {outputTrays} {outputTrays === 1 ? 'tray' : 'trays'}{unplaced ? ` · ${unplaced} unplaced` : ''}</p></div></div>
         <div className="export-actions">
-          <button className="secondary" disabled={!ready || !!exportIssue} onClick={() =>
+          <input ref={yamlInput} type="file" accept=".yaml,.yml,application/yaml,text/yaml" aria-label="Gridfinity YAML file" hidden
+            onChange={event => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (file) void importYaml(file)
+            }} />
+          <button type="button" className="secondary" disabled={!ready || busy || importing} onClick={() => yamlInput.current?.click()}>
+            <FileUp size={17} /> {importing ? 'Reading YAML…' : 'Upload YAML'}
+          </button>
+          <button className="secondary" disabled={!ready || importing || !!exportIssue} onClick={() =>
             download(new Blob([jobYaml(project)], { type: 'application/yaml' }), 'plyfinity-cut-job.yaml')}>
             <FileDown size={17} /> Download YAML
           </button>
-          {paidEnabled && <button className="secondary" disabled={!ready || busy || accountPending || !!exportIssue} onClick={() => void checkout()}>Buy DXF</button>}
-          <button className="primary" disabled={!ready || busy || accountPending || !!exportIssue || !!limitNotice} onClick={() => void createSheets()}>
+          {paidEnabled && <button className="secondary" disabled={!ready || busy || importing || accountPending || !!exportIssue} onClick={() => void checkout()}>Buy DXF</button>}
+          <button className="primary" disabled={!ready || busy || importing || accountPending || !!exportIssue || !!limitNotice} onClick={() => void createSheets()}>
             {busy ? <LoaderCircle size={18} className="spinner" /> : <ArrowDownToLine size={18} />}
             {busy ? 'Generating sheets…' : 'Generate cut sheets'}
           </button>
@@ -433,6 +464,7 @@ function App() {
         <p>Choose Refined to add a backing layer. Enable Cut pads to cut the drawer’s tray feet from the grid openings.</p>
         <p>Set tray height in Gridfinity units. One U is {HEIGHT_UNIT_MM} mm and includes the tray feet. Select a tray in the list or on the layout, then drag it or use the arrow controls. Focus the preview to use arrow keys and press R to rotate.</p>
         <p>Use Output to choose what goes into the next cut job. Skipped items stay in the layout.</p>
+        <p>Use Upload YAML to reopen a Gridfinity cut job. The file restores stock settings, baseplates, and tray dimensions. The planner assigns new names and colors and places trays in open cells.</p>
         <p>Generate cut sheets to combine every drawer in this project into one ZIP. SVG sheets use millimetres at 1:1 scale.</p>
         <p>Public beta cut-sheet limits are {EXPORT_LIMITS.guest.minute} export per minute and {EXPORT_LIMITS.guest.hour} per hour for guests and unverified accounts.
           Sign in with a verified Google account for {EXPORT_LIMITS.google.minute} exports per minute and {EXPORT_LIMITS.google.hour} per hour.</p>

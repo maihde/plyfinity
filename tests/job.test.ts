@@ -5,7 +5,7 @@ import { Raycaster, Vector3 } from 'three'
 import { ApiError, engineYaml, parseJob, parseWallboardJob } from '../api/job'
 import { nextStatus } from '../api/payment-state'
 import { baseplateMeshes } from '../web/baseplate'
-import { canPlace, cutSelection, footprint, makeProject, resizeDrawer, toCutJob, trayCompartments, trayDividerLayout, trayHeightInU, trayWallHeight } from '../web/project'
+import { canPlace, cutSelection, footprint, makeProject, projectFromCutJob, resizeDrawer, toCutJob, trayCompartments, trayDividerLayout, trayHeightInU, trayWallHeight } from '../web/project'
 
 const yaml = readFileSync('engine/fixtures/mixed-drawers.yaml', 'utf8')
 const wallboardYaml = readFileSync('engine/fixtures/wallboard.yaml', 'utf8')
@@ -80,6 +80,31 @@ test('strict job parsing accepts the canonical two-drawer fixture', () => {
   const job = parseJob(Buffer.from(yaml))
   assert.equal(job.bases.length, 2)
   assert.deepEqual(parseJob(Buffer.from(engineYaml(job))), job)
+})
+
+test('Gridfinity YAML import preserves cut settings and places trays where they fit', () => {
+  const fixture = parseJob(Buffer.from(yaml))
+  const job = {
+    ...fixture,
+    bases: [
+      { ...fixture.bases[0], widthMm: 42, depthMm: 84, baseType: 'refined' as const, cutPads: true, output: false, trays: [
+        { id: 'skipped', widthCells: 1, depthCells: 1, heightU: 5, output: false },
+        { id: 'rotated', widthCells: 2, depthCells: 1, heightU: 7, dividers: true, dividerLayout: { columns: 2, rows: 2 } },
+      ] },
+      { ...fixture.bases[1], baseType: 'standard' as const, cutPads: false },
+    ],
+  }
+  const project = projectFromCutJob(job)
+  const [drawer, secondDrawer] = project.drawers
+  assert.equal(project.activeDrawerId, drawer.id)
+  assert.equal(drawer.trays[0].position, null)
+  assert.equal(drawer.trays[1].rotation, 90)
+  assert.deepEqual(drawer.trays[1].position, { x: 0, y: 0 })
+  assert.notEqual(drawer.trays[0].color, drawer.trays[1].color)
+  assert.notEqual(drawer.trays[0].color, secondDrawer.trays[0].color)
+  assert.deepEqual(toCutJob(project), job)
+  drawer.trays[0].output = true
+  assert.throws(() => toCutJob(project), /unplaced/)
 })
 
 test('whole-unit heights reach the cut job and saved millimetre heights retain their geometry', () => {

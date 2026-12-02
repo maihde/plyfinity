@@ -108,6 +108,32 @@ export function makeProject(example = true): Project {
   return { version: 1, stock: { ...defaultStock }, drawers: [drawer], activeDrawerId: drawer.id }
 }
 
+export function projectFromCutJob(job: CutJob): Project {
+  const project: Project = { version: 1, stock: job.stock, drawers: [], activeDrawerId: job.bases[0].id }
+  for (const [drawerIndex, { trays, ...base }] of job.bases.entries()) {
+    const drawer: Drawer = { ...base, name: `Drawer ${drawerIndex + 1}`, trays: [] }
+    project.drawers.push(drawer)
+    for (const [trayIndex, tray] of trays.entries()) {
+      drawer.trays.push({ ...tray, name: `Tray ${trayIndex + 1}`, color: colorFor(project), rotation: 0, position: null })
+    }
+
+    // Give enabled trays and larger footprints first choice of open cells.
+    const placementOrder = [...drawer.trays].sort((a, b) =>
+      Number(isOutputEnabled(b)) - Number(isOutputEnabled(a)) || b.widthCells * b.depthCells - a.widthCells * a.depthCells)
+    for (const tray of placementOrder) {
+      tray.position = firstPosition(drawer, tray)
+      if (!tray.position && tray.widthCells !== tray.depthCells) {
+        const position = firstPosition(drawer, { ...tray, rotation: 90 })
+        if (position) {
+          tray.rotation = 90
+          tray.position = position
+        }
+      }
+    }
+  }
+  return project
+}
+
 export function cutSelection(project: Project) {
   const allTrays = project.drawers.flatMap(drawer => drawer.trays)
   const trays = allTrays.filter(isOutputEnabled)

@@ -1,7 +1,6 @@
-import Ajv from 'ajv'
 import { stringify } from 'yaml'
-import schema from '../engine/contract/cut-job-v1.schema.json'
 import { readCutJobYaml } from '../shared/cut-job-yaml'
+import { InvalidGridfinityJob, validateGridfinityJob } from '../shared/gridfinity-contract'
 import { dividerLayoutFits, isOutputEnabled, MAX_TRAYS, PITCH, type CutJob } from '../shared/job'
 import { wallboardFitIssue, wallboardsIn, type WallboardCutJob } from '../shared/wallboard'
 import { InvalidWallboardJob, validateWallboardJob } from '../shared/wallboard-contract'
@@ -9,8 +8,6 @@ import { InvalidWallboardJob, validateWallboardJob } from '../shared/wallboard-c
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public partId?: string) { super(message) }
 }
-
-const validator = new Ajv().compile<CutJob>(schema)
 
 function parseYaml(body: Buffer): unknown {
   try {
@@ -21,29 +18,26 @@ function parseYaml(body: Buffer): unknown {
 }
 
 export function parseJob(body: Buffer): CutJob {
-  const value = parseYaml(body)
-  if (!validator(value)) {
-    const problem = validator.errors?.[0]
-    throw new ApiError(422, 'invalid_dimensions', `Invalid job field ${problem?.instancePath || 'job'}: ${problem?.message || 'check its value'}.`)
+  let job: CutJob
+  try {
+    job = validateGridfinityJob(parseYaml(body))
+  } catch (error) {
+    if (error instanceof InvalidGridfinityJob) throw new ApiError(422, 'invalid_dimensions', error.message, error.partId)
+    throw error
   }
-  const stock = value.stock
+  const stock = job.stock
   if (Math.min(stock.widthMm, stock.depthMm) - 2 * stock.edgeClearanceMm < 42) {
     throw new ApiError(422, 'invalid_dimensions', 'Edge clearance must leave at least 42 mm in both sheet dimensions.')
   }
-  const ids = new Set<string>()
   let baseplates = 0
   let trays = 0
   let cells = 0
-  for (const base of value.bases) {
+  for (const base of job.bases) {
     const width = Math.floor(base.widthMm / PITCH)
     const depth = Math.floor(base.depthMm / PITCH)
     if (isOutputEnabled(base)) {
       baseplates++
       cells += width * depth
-    }
-    for (const { id } of [base, ...base.trays]) {
-      if (ids.has(id)) throw new ApiError(422, 'invalid_dimensions', `Duplicate part ID ${id}.`, id)
-      ids.add(id)
     }
     for (const tray of base.trays) {
       if (!isOutputEnabled(tray)) continue
@@ -59,7 +53,7 @@ export function parseJob(body: Buffer): CutJob {
   }
   if (!baseplates && !trays) throw new ApiError(422, 'empty_job', 'Turn on Output for at least one baseplate or tray.')
   if (trays > MAX_TRAYS || cells > 1800) throw new ApiError(413, 'job_too_large', 'A job supports up to 48 trays and 1,800 base and tray cells.')
-  return value
+  return job
 }
 
 export function parseWallboardJob(body: Buffer): WallboardCutJob {
