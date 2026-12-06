@@ -8,9 +8,14 @@ test('configures shelves per board, restores the draft, and exports the shelf jo
   await page.goto('/neat-french-cleat')
   const count = page.getByRole('combobox', { name: 'Shelves' })
   const depth = page.getByRole('spinbutton', { name: 'Shelf depth' })
+  const supports = page.getByRole('combobox', { name: 'Shelf supports' })
   const first = page.getByRole('button', { name: 'Select Wallboard 1 on wall' })
   await expect(count).toBeEnabled()
   await expect(count).toHaveValue('0')
+  await count.selectOption('2')
+  await expect(supports).toHaveValue('standard')
+  await supports.selectOption('slim')
+  await count.selectOption('3')
   await count.selectOption('2')
   await expect(depth).toHaveValue('100')
   await depth.fill('140')
@@ -23,12 +28,13 @@ test('configures shelves per board, restores the draft, and exports the shelf jo
   await expect(first.locator('.wallboard-shelf-guide')).toHaveCount(2)
   await expect(count).toHaveValue('2')
   await expect(depth).toHaveValue('140')
+  await expect(supports).toHaveValue('slim')
 
   const [download] = await Promise.all([
     page.waitForEvent('download'), page.getByRole('button', { name: 'Download YAML' }).click(),
   ])
   const job = parse(await readFile((await download.path())!, 'utf8'))
-  expect(job.boards[0].shelves).toEqual({ count: 2, depthMm: 140 })
+  expect(job.boards[0].shelves).toEqual({ count: 2, depthMm: 140, supportStyle: 'slim' })
   expect(job.boards[1].shelves).toBeUndefined()
 
   const [response] = await Promise.all([
@@ -51,6 +57,7 @@ test('configures shelves per board, restores the draft, and exports the shelf jo
   await page.getByLabel('Wallboard YAML file').setInputFiles((await download.path())!)
   await expect(count).toHaveValue('2')
   await expect(depth).toHaveValue('140')
+  await expect(supports).toHaveValue('slim')
 })
 
 test('packs enabled wallboards of different sizes, including an unplaced board', async ({ page }) => {

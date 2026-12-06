@@ -44,7 +44,9 @@ test('wallboard jobs accept both stock thicknesses and require taller stock or r
 test('wallboard shelf settings round-trip and fit-check the supports as well as the panel', () => {
   const job = parseWallboardJob(readFileSync('engine/fixtures/shelf-wallboards.yaml'))
   if (job.version !== 2) throw new Error('Expected a wallboard batch')
-  assert.deepEqual(job.boards.map(board => board.shelves), [{ count: 2, depthMm: 100 }, { count: 1, depthMm: 120 }])
+  assert.deepEqual(job.boards.map(board => board.shelves), [
+    { count: 2, depthMm: 100, supportStyle: 'slim' }, { count: 1, depthMm: 120 },
+  ])
   assert.deepEqual(parseWallboardJob(Buffer.from(engineYaml(job))), job)
 
   const individual = parseWallboardJob(Buffer.from(wallboardYaml))

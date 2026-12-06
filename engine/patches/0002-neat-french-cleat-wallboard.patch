@@ -1,9 +1,9 @@
 diff --git a/boxes/generators/neatfrenchcleatwallboard.py b/boxes/generators/neatfrenchcleatwallboard.py
 new file mode 100644
-index 0000000..5ba2cbb
+index 0000000..1cc63e2
 --- /dev/null
 +++ b/boxes/generators/neatfrenchcleatwallboard.py
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,218 @@
 +# SPDX-License-Identifier: GPL-3.0-or-later
 +import math
 +
@@ -33,6 +33,8 @@ index 0000000..5ba2cbb
 +                                    help="Number of vertically spaced shelves")
 +        self.argparser.add_argument("--shelf_depth", type=int, default=100,
 +                                    help="Shelf projection in mm (80–200)")
++        self.argparser.add_argument("--shelf_support_style", choices=("standard", "slim"), default="standard",
++                                    help="Profile of the vertical shelf supports")
 +
 +    def finger_edge(self, length, starts, base, tip, finger_width=None):
 +        """Return (across, along) points for one side of a matched finger joint."""
@@ -48,7 +50,7 @@ index 0000000..5ba2cbb
 +            points.append((base, length))
 +        return points
 +
-+    def draw_profile(self, points, move, label, holes=(), joint_edges=()):
++    def draw_profile(self, points, move, label, holes=(), joint_edges=(), corner_radii=None):
 +        # Profile coordinates use distance down from the top. Boxes.py draws
 +        # in y-up order and applies outer burn to counterclockwise outlines.
 +        points = [(x, -y) for x, y in points]
@@ -60,13 +62,22 @@ index 0000000..5ba2cbb
 +        joints = {frozenset(((x, -y), (a, -b))): edge for (x, y), (a, b), edge in joint_edges}
 +        profile_edges = [joints.get(frozenset(segment), "e") for segment in segments]
 +        directions = [math.degrees(math.atan2(b - y, a - x)) for (x, y), (a, b) in segments]
++        turns = [(end - start + 180) % 360 - 180
++                 for start, end in zip(directions, directions[1:] + directions[:1])]
++        corner_radii = corner_radii or {}
++        radii = [corner_radii.get((x, -y), 0) for _, (x, y) in segments]
++        # Shorten both lines by the tangent distance at each rounded corner.
++        setbacks = [radius * abs(math.tan(math.radians(turn / 2))) for radius, turn in zip(radii, turns)]
 +        borders = []
-+        for ((x, y), (a, b)), start, end in zip(segments, directions, directions[1:] + directions[:1]):
-+            borders.extend((math.hypot(a - x, b - y), (end - start + 180) % 360 - 180))
++        for index, ((x, y), (a, b)) in enumerate(segments):
++            radius, turn = radii[index], turns[index]
++            length = math.hypot(a - x, b - y) - setbacks[index - 1] - setbacks[index]
++            borders.extend((length, (turn, radius) if radius else turn))
++
 +        def mortises():
 +            # Enter in the first edge's local frame and remove its burn offset.
 +            origin_x, origin_y = points[0]
-+            self.moveTo(0, -self.burn, -directions[0])
++            self.moveTo(-setbacks[-1], -self.burn, -directions[0])
 +            for x, y, width, height in holes:
 +                self.rectangularHole(x - origin_x, -y - origin_y, width, height)
 +
@@ -97,6 +108,29 @@ index 0000000..5ba2cbb
 +                      self.finger_width, stock + 2) for start in fingers)
 +        return holes
 +
++    def shelf_support_front(self, top, levels, depth, stock):
++        slim = self.shelf_support_style == "slim"
++        spine = 20 if slim else 24
++        points = [(spine, top)]
++        radii = {}
++        for level in levels:
++            bottom_shelf = level == levels[-1]
++            underside = level if bottom_shelf else level + stock + 8
++            if slim:
++                # Round the spine-to-rib transitions and the exposed upper tip.
++                shoulder, tip = (spine, level - 8), (depth, level - 8)
++                points.extend((shoulder, tip, (depth, underside)))
++                radii[shoulder], radii[tip] = 17, 3
++                if not bottom_shelf:
++                    heel = (spine, underside)
++                    points.append(heel)
++                    radii[heel], radii[depth, underside] = 13, 3
++            else:
++                points.extend(((depth, level - 24), (depth, underside)))
++                if not bottom_shelf:
++                    points.append((spine, underside))
++        return points, radii
++
 +    def draw_shelves(self, width, height, stock):
 +        depth = self.shelf_depth
 +        top, _, levels, anchors = self.shelf_levels(height, stock)
@@ -107,18 +141,13 @@ index 0000000..5ba2cbb
 +        side_edge, deck_edge, _ = settings.edgeObjects(self, add=False)
 +        rear = [(x, top + y) for x, y in self.finger_edge(
 +            bottom_top - top, [y - top for y in anchors], 0, -stock, finger_width=12)]
-+        front = [(24, top)]
-+        holes = []
-+        for level in levels[:-1]:
-+            underside = level + stock + 8
-+            front.extend(((depth, level - 24), (depth, underside), (24, underside)))
-+            center = level + stock / 2
-+            holes.extend(((21, center, 12, stock), (depth - 16, center, 12, stock)))
-+        front.extend(((depth, bottom_top - 24), (depth, bottom_top)))
++        front, radii = self.shelf_support_front(top, levels, depth, stock)
++        holes = [(x, level + stock / 2, 12, stock)
++                 for level in levels[:-1] for x in (21, depth - 16)]
 +        support = [*rear, *reversed(front)]
 +        bottom_joint = [(rear[-1], front[-1], side_edge)]
-+        self.draw_profile(support, "right", "Left shelf support", holes, joint_edges=bottom_joint)
-+        self.draw_profile(support, "right mirror", "Right shelf support", holes, joint_edges=bottom_joint)
++        self.draw_profile(support, "right", "Left shelf support", holes, joint_edges=bottom_joint, corner_radii=radii)
++        self.draw_profile(support, "right mirror", "Right shelf support", holes, joint_edges=bottom_joint, corner_radii=radii)
 +
 +        clear_width = width - 2 * (self.shelf_side_inset + stock)
 +        edge = [(0, 0), (0, 15), (-stock, 15), (-stock, 27), (0, 27),

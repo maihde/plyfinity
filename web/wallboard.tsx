@@ -255,7 +255,7 @@ function App() {
                   <select className="wallboard-select" value={board.shelves?.count ?? 0} onChange={event => {
                     const count = Number(event.target.value)
                     const depthMm = board.shelves?.depthMm ?? DEFAULT_SHELF_DEPTH_MM
-                    updateBoard({ shelves: count ? { count, depthMm } : undefined })
+                    updateBoard({ shelves: count ? { ...board.shelves, count, depthMm } : undefined })
                   }}>
                     <option value={0}>None</option>
                     {Array.from({ length: MAX_WALLBOARD_SHELVES }, (_, index) =>
@@ -268,6 +268,18 @@ function App() {
                     if (board.shelves) updateBoard({ shelves: { ...board.shelves, depthMm } })
                   }} />}
               </div>
+              {board.shelves && <label className="number-field"><span>Shelf supports</span>
+                <select className="wallboard-select" value={board.shelves.supportStyle ?? 'standard'}
+                  onChange={event => {
+                    if (board.shelves) {
+                      const supportStyle = event.target.value === 'slim' ? 'slim' : 'standard'
+                      updateBoard({ shelves: { ...board.shelves, supportStyle } })
+                    }
+                  }}>
+                  <option value="standard">Standard</option>
+                  <option value="slim">Slim</option>
+                </select>
+              </label>}
               {board.shelves && <details className="wallboard-calibration"><summary>Shelf assembly</summary>
                 <ol className="wallboard-shelf-steps">
                   {board.shelves.count > 1 && <li>Fit the upper shelves between the two front supports, with their tabs in the closed slots.</li>}

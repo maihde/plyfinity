@@ -56,6 +56,8 @@ def generator_entries(job):
             args = {"x": board["widthMm"], "y": board["heightMm"], "cleat_count": board["cleatCount"]}
             if shelves := board.get("shelves"):
                 args.update(shelf_count=shelves["count"], shelf_depth=shelves["depthMm"])
+                if "supportStyle" in shelves:
+                    args["shelf_support_style"] = shelves["supportStyle"]
             sources.append(("NeatFrenchCleatWallboard", args, source))
         return sources
     stock = job["stock"]

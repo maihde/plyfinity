@@ -178,16 +178,18 @@ def test_wallboard_batch_rejects_overflow_duplicate_ids_and_oversized_boards():
     assert exc.value.part_id == "tall-board-back-panel"
 
 
-@pytest.mark.parametrize(("stock", "width", "height", "count", "depth"), [
-    (3, 54, 282, 4, 80),
-    (6, 54, 282, 1, 80),
-    (6, 150, 282, 2, 100),
-    (3, 150, 390, 3, 137),
-    (6, 150, 462, 1, 120),
+@pytest.mark.parametrize(("stock", "width", "height", "count", "depth", "style"), [
+    (3, 54, 282, 4, 80, "standard"),
+    (6, 54, 282, 1, 80, "standard"),
+    (6, 150, 282, 2, 100, "standard"),
+    (3, 150, 390, 3, 137, "standard"),
+    (6, 150, 462, 1, 120, "standard"),
+    (6, 54, 282, 4, 80, "slim"),
+    (3, 150, 390, 3, 137, "slim"),
 ])
-def test_shelf_joinery_matches_the_wallboard_and_decks(tmp_path, stock, width, height, count, depth):
+def test_shelf_joinery_matches_the_wallboard_and_decks(tmp_path, stock, width, height, count, depth, style):
     job = yaml.safe_load(FIXTURE.read_bytes())
-    job["board"].update(widthMm=width, heightMm=height, shelves={"count": count, "depthMm": depth})
+    job["board"].update(widthMm=width, heightMm=height, shelves={"count": count, "depthMm": depth, "supportStyle": style})
     job["stock"].update(widthMm=510, depthMm=510, thicknessMm=stock, burnMm=0)
     _, groups = generate(read_job(yaml.safe_dump(job).encode()), tmp_path, time.monotonic() + 20)
     parts = {part["role"]: outlines(paths) for part, paths in groups.values()}
@@ -259,6 +261,33 @@ def test_shelf_joinery_matches_the_wallboard_and_decks(tmp_path, stock, width, h
     ]
 
 
+def test_slim_supports_reduce_cut_part_area_without_changing_mating_parts(tmp_path):
+    job = yaml.safe_load(SHELF_FIXTURE.read_bytes())
+    slim = job["boards"][0]
+    job["boards"] = [
+        slim, {**slim, "id": "standard", "shelves": {"count": 2, "depthMm": 100}},
+    ]
+    job["stock"]["burnMm"] = 0
+    _, groups = generate(read_job(yaml.safe_dump(job).encode()), tmp_path, time.monotonic() + 20)
+    parts = {(part["boardId"], part["role"]): outlines(paths) for part, paths in groups.values()}
+    for board_id, role in parts:
+        if board_id != slim["id"]:
+            continue
+        reduced, standard = parts[board_id, role], parts["standard", role]
+        if role in ("shelf-left-support", "shelf-right-support"):
+            assert reduced[:-1] == standard[:-1]
+            assert abs(reduced[-1].area()) < 0.7 * abs(standard[-1].area())
+            contour = reduced[-1]
+            curves = [index for index, segment in enumerate(contour) if isinstance(segment, CubicBezier)]
+            assert sum(abs(contour[index].end - contour[index].start) > 4 for index in curves) >= 3
+            for index in curves:
+                curve = contour[index]
+                assert abs(curve.unit_tangent(0) - contour[index - 1].unit_tangent(1)) < 0.002
+                assert abs(curve.unit_tangent(1) - contour[(index + 1) % len(contour)].unit_tangent(0)) < 0.002
+        else:
+            assert reduced == standard
+
+
 def test_shelf_fixture_packs_with_burn_and_keeps_board_roles():
     with ZipFile(io.BytesIO(export(SHELF_FIXTURE.read_bytes()))) as archive:
         manifest = json.loads(archive.read("manifest.json"))
@@ -267,9 +296,18 @@ def test_shelf_fixture_packs_with_burn_and_keeps_board_roles():
         assert {part["role"] for part in parts if part["boardId"] == "double-shelf"} == shared | {"shelf-1"}
         assert {part["role"] for part in parts if part["boardId"] == "tall-shelf"} == shared
         assert len(parts) == 17
+        curved_supports = set()
         for sheet in manifest["sheets"]:
             svg = ET.fromstring(archive.read(sheet["file"]))
             assert {element.get("id") for element in svg} == {part["id"] for part in sheet["parts"]}
+            for group in svg:
+                part_id = group.get("id")
+                if part_id in {"double-shelf-shelf-left-support", "double-shelf-shelf-right-support"}:
+                    cuts = [path for path in group if path.get("data-operation") == "cut"]
+                    assert any(isinstance(segment, CubicBezier) and abs(segment.end - segment.start) > 4
+                               for contour in outlines(cuts) for segment in contour)
+                    curved_supports.add(part_id)
+        assert len(curved_supports) == 2
 
 
 def test_shelf_depth_that_outgrows_stock_reports_the_shelf_support():
