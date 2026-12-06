@@ -18,7 +18,7 @@ def engraving_font():
     return font, font.getGlyphSet(), font.getBestCmap()
 
 
-def board_name_path(name, bounds, thickness):
+def board_name_path(name, bounds, thickness, *, side_inset=None):
     name = normalize("NFC", name.strip())
     if not name:
         return ""
@@ -29,7 +29,7 @@ def board_name_path(name, bounds, thickness):
 
     left, top, right, bottom = bounds
     inset = thickness + 6
-    width = right - left - 2 * inset
+    width = right - left - 2 * (inset if side_inset is None else side_inset)
     scale = 7.5 / font["head"].unitsPerEm
     advance = glyphs[characters[ord("M")]].width * scale
     lines = wrap(name, width=max(1, int(width / advance)), break_on_hyphens=False)

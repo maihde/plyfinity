@@ -112,11 +112,13 @@ export function wallboardCutSelection(draft: WallboardDraft) {
   const fitIssues = new Map<string, string>()
   for (const board of selection) {
     const issue = wallboardFitIssue(board, draft.stock)
-    if (issue) fitIssues.set(board.id, issue)
+    if (issue) fitIssues.set(board.id, issue.message)
   }
   const job: WallboardCutJobV2 = {
     version: 2, kind: WALLBOARD_KIND, stock: draft.stock,
-    boards: selection.map(({ id, widthMm, heightMm, cleatCount, name }) => ({ id, widthMm, heightMm, cleatCount, name })),
+    boards: selection.map(({ id, widthMm, heightMm, cleatCount, name, shelves }) => ({
+      id, widthMm, heightMm, cleatCount, name, ...(shelves ? { shelves } : {}),
+    })),
   }
   const selectionIssue = selection.length === 0 ? 'Turn on Output for at least one wallboard.'
     : selection.length > MAX_WALLBOARDS_PER_EXPORT ? `Choose up to ${MAX_WALLBOARDS_PER_EXPORT} wallboards per export.` : ''

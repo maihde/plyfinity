@@ -66,7 +66,7 @@ export function parseWallboardJob(body: Buffer): WallboardCutJob {
   }
   for (const board of wallboardsIn(job)) {
     const issue = wallboardFitIssue(board, job.stock)
-    if (issue) throw new ApiError(422, 'oversized_part', `Board ${board.id}. ${issue}`, `${board.id}-back-panel`)
+    if (issue) throw new ApiError(422, 'oversized_part', `Board ${board.id}. ${issue.message}`, `${board.id}-${issue.role}`)
   }
   return job
 }

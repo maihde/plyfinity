@@ -41,6 +41,26 @@ test('wallboard jobs accept both stock thicknesses and require taller stock or r
   assert.equal(parseWallboardJob(Buffer.from(taller.replace('widthMm: 300', 'widthMm: 469'))).stock.thicknessMm, 6)
 })
 
+test('wallboard shelf settings round-trip and fit-check the supports as well as the panel', () => {
+  const job = parseWallboardJob(readFileSync('engine/fixtures/shelf-wallboards.yaml'))
+  if (job.version !== 2) throw new Error('Expected a wallboard batch')
+  assert.deepEqual(job.boards.map(board => board.shelves), [{ count: 2, depthMm: 100 }, { count: 1, depthMm: 120 }])
+  assert.deepEqual(parseWallboardJob(Buffer.from(engineYaml(job))), job)
+
+  const individual = parseWallboardJob(Buffer.from(wallboardYaml))
+  if (individual.version !== 1) throw new Error('Expected a single wallboard')
+  individual.board.widthMm = 54
+  individual.board.shelves = { count: 4, depthMm: 200 }
+  assert.equal(parseWallboardJob(Buffer.from(engineYaml(individual))).version, 1)
+  individual.stock.widthMm = 150
+  assert.throws(() => parseWallboardJob(Buffer.from(engineYaml(individual))), (error: unknown) =>
+    error instanceof ApiError && error.code === 'oversized_part' && error.partId === 'wallboard-a-shelf-left-support')
+  for (const shelves of [{ count: 0, depthMm: 100 }, { count: 5, depthMm: 100 }, { count: 1, depthMm: 79 }]) {
+    individual.board.shelves = shelves
+    assert.throws(() => parseWallboardJob(Buffer.from(engineYaml(individual))), /Invalid job field/)
+  }
+})
+
 test('wallboard YAML rejects unbounded generator settings, dimensions, and unsafe syntax', () => {
   for (const input of [
     wallboardYaml + '\nbox_type: GridfinityBase',

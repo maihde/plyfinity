@@ -4,7 +4,7 @@
 
 `CutJobV1` is a YAML transport for a narrow set of Gridfinity fabrication inputs. A JSON Schema defines its data model. Browser drafts have their own version and include layout and selection data. Authentication, payment, raw generator configuration, and machine instructions are outside the fabrication contract. The response ZIP carries one SVG per sheet and a manifest with traceable part IDs and the engine version.
 
-`WallboardCutJobV1` has a distinct job kind and API route so the Gridfinity contract and Gridfinity purchase records remain valid. Both routes enforce the same export access and quota. The wallboard uses original parametric geometry and records part roles in the export manifest.
+`WallboardCutJobV1` has a distinct job kind and API route so the Gridfinity contract and Gridfinity purchase records remain valid. Version 2 batches reuse the single-board schema. The optional `shelves` object applies to both versions and holds the shelf count and depth per board. A board that omits the object uses the original five-part geometry. The wallboard uses original parametric geometry and records part roles in the export manifest. Both routes enforce the same export access and quota.
 
 ## Host the static editor and scale compute to zero
 

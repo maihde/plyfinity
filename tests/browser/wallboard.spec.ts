@@ -4,6 +4,55 @@ import { strFromU8, unzipSync } from 'fflate'
 import { parse } from 'yaml'
 import { WALLBOARD_KIND } from '../../shared/wallboard'
 
+test('configures shelves per board, restores the draft, and exports the shelf joinery', async ({ page }) => {
+  await page.goto('/neat-french-cleat')
+  const count = page.getByRole('combobox', { name: 'Shelves' })
+  const depth = page.getByRole('spinbutton', { name: 'Shelf depth' })
+  const first = page.getByRole('button', { name: 'Select Wallboard 1 on wall' })
+  await expect(count).toBeEnabled()
+  await expect(count).toHaveValue('0')
+  await count.selectOption('2')
+  await expect(depth).toHaveValue('100')
+  await depth.fill('140')
+  await depth.press('Enter')
+  await expect(first.locator('.wallboard-shelf-guide')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Add board' }).click()
+  await expect(count).toHaveValue('0')
+  await expect(page.getByText('Saved on this device')).toBeVisible()
+  await page.reload()
+  await expect(first.locator('.wallboard-shelf-guide')).toHaveCount(2)
+  await expect(count).toHaveValue('2')
+  await expect(depth).toHaveValue('140')
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), page.getByRole('button', { name: 'Download YAML' }).click(),
+  ])
+  const job = parse(await readFile((await download.path())!, 'utf8'))
+  expect(job.boards[0].shelves).toEqual({ count: 2, depthMm: 140 })
+  expect(job.boards[1].shelves).toBeUndefined()
+
+  const [response] = await Promise.all([
+    page.waitForResponse(result => result.url().endsWith('/api/v1/wallboard-cut-jobs')),
+    page.getByRole('button', { name: 'Generate cut sheets' }).click(),
+  ])
+  expect(response.status()).toBe(200)
+  await expect(page.getByRole('img', { name: 'Cut paths for sheet 1' })).toBeVisible()
+  const files = unzipSync(await response.body())
+  const manifest = JSON.parse(strFromU8(files['manifest.json']))
+  const parts: { boardId: string; role: string }[] = manifest.sheets.flatMap((sheet: { parts: object[] }) => sheet.parts)
+  expect(parts.filter(part => part.boardId === job.boards[0].id).map(part => part.role).sort()).toEqual([
+    'back-panel', 'bottom-brace', 'bottom-shelf', 'left-side', 'right-side', 'shelf-1',
+    'shelf-left-support', 'shelf-right-support', 'top-brace',
+  ])
+  expect(parts.filter(part => part.boardId === job.boards[1].id)).toHaveLength(5)
+  await page.getByRole('button', { name: 'Close preview' }).click()
+  await count.selectOption('0')
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByLabel('Wallboard YAML file').setInputFiles((await download.path())!)
+  await expect(count).toHaveValue('2')
+  await expect(depth).toHaveValue('140')
+})
+
 test('packs enabled wallboards of different sizes, including an unplaced board', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/neat-french-cleat')

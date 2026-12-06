@@ -1,13 +1,13 @@
 diff --git a/boxes/generators/neatfrenchcleatwallboard.py b/boxes/generators/neatfrenchcleatwallboard.py
 new file mode 100644
-index 0000000..864e8c3
+index 0000000..5ba2cbb
 --- /dev/null
 +++ b/boxes/generators/neatfrenchcleatwallboard.py
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,189 @@
 +# SPDX-License-Identifier: GPL-3.0-or-later
 +import math
 +
-+from boxes import Boxes
++from boxes import Boxes, edges
 +
 +
 +class NeatFrenchCleatWallboard(Boxes):
@@ -19,6 +19,7 @@ index 0000000..864e8c3
 +    finger_width = 6
 +    side_depth = 18
 +    bottom_brace_depth = 6
++    shelf_side_inset = 11
 +
 +    def __init__(self):
 +        super().__init__()
@@ -28,12 +29,16 @@ index 0000000..864e8c3
 +            "--cleat_count", type=int, choices=(1, 2),
 +            help="Hook rows (default: one for 282 mm, two for taller boards)",
 +        )
++        self.argparser.add_argument("--shelf_count", type=int, choices=range(5), default=0,
++                                    help="Number of vertically spaced shelves")
++        self.argparser.add_argument("--shelf_depth", type=int, default=100,
++                                    help="Shelf projection in mm (80–200)")
 +
-+    def finger_edge(self, length, starts, base, tip):
++    def finger_edge(self, length, starts, base, tip, finger_width=None):
 +        """Return (across, along) points for one side of a matched finger joint."""
 +        points = [(base, 0)] if starts[0] else []
 +        for start in starts:
-+            end = start + self.finger_width
++            end = start + (finger_width or self.finger_width)
 +            if start > 0:
 +                points.append((base, start))
 +            points.extend(((tip, start), (tip, end)))
@@ -43,7 +48,7 @@ index 0000000..864e8c3
 +            points.append((base, length))
 +        return points
 +
-+    def draw_profile(self, points, move, label):
++    def draw_profile(self, points, move, label, holes=(), joint_edges=()):
 +        # Profile coordinates use distance down from the top. Boxes.py draws
 +        # in y-up order and applies outer burn to counterclockwise outlines.
 +        points = [(x, -y) for x, y in points]
@@ -51,11 +56,89 @@ index 0000000..864e8c3
 +        if sum(x * b - y * a for (x, y), (a, b) in segments) < 0:
 +            points.reverse()
 +            segments = list(zip(points, points[1:] + points[:1]))
++        # Match the drawn segment in either direction after orienting the outline.
++        joints = {frozenset(((x, -y), (a, -b))): edge for (x, y), (a, b), edge in joint_edges}
++        profile_edges = [joints.get(frozenset(segment), "e") for segment in segments]
 +        directions = [math.degrees(math.atan2(b - y, a - x)) for (x, y), (a, b) in segments]
 +        borders = []
 +        for ((x, y), (a, b)), start, end in zip(segments, directions, directions[1:] + directions[:1]):
 +            borders.extend((math.hypot(a - x, b - y), (end - start + 180) % 360 - 180))
-+        self.polygonWall(borders, edge="e", correct_corners=False, move=move, label=label)
++        def mortises():
++            # Enter in the first edge's local frame and remove its burn offset.
++            origin_x, origin_y = points[0]
++            self.moveTo(0, -self.burn, -directions[0])
++            for x, y, width, height in holes:
++                self.rectangularHole(x - origin_x, -y - origin_y, width, height)
++
++        self.polygonWall(borders, edge=profile_edges, correct_corners=False, move=move, label=label,
++                         callback=[mortises] if holes else None)
++
++    def shelf_levels(self, height, stock):
++        bottom = height - 12
++        top = max(24, bottom - max(240, self.shelf_count * 88))
++        levels = [math.floor(top + (bottom - stock - top) * index / self.shelf_count + 0.5)
++                  for index in range(1, self.shelf_count + 1)]
++        anchors = [top + 12, math.floor((top + bottom) / 2) - 6, bottom - 36]
++        return top, bottom, levels, anchors
++
++    def bottom_rear_fingers(self, width):
++        count = min(3, int((width + self.finger_width) // (2 * self.finger_width)))
++        start = (width - (2 * count - 1) * self.finger_width) / 2
++        return [start + 2 * self.finger_width * index for index in range(count)]
++
++    def shelf_panel_holes(self, width, height, stock):
++        _, _, levels, anchors = self.shelf_levels(height, stock)
++        inset = self.shelf_side_inset + stock / 2
++        holes = [(x, y + 6, stock, 12) for x in (inset, width - inset) for y in anchors]
++        inner_edge = self.shelf_side_inset + stock
++        fingers = self.bottom_rear_fingers(width - 2 * inner_edge)
++        # Keep clearance above the rear fingers while seating the assembled supports.
++        holes.extend((inner_edge + start + self.finger_width / 2, levels[-1] + stock / 2 - 1,
++                      self.finger_width, stock + 2) for start in fingers)
++        return holes
++
++    def draw_shelves(self, width, height, stock):
++        depth = self.shelf_depth
++        top, _, levels, anchors = self.shelf_levels(height, stock)
++        bottom_top = levels[-1]
++        settings = edges.FingerJointSettings(
++            stock, False, finger=self.finger_width, space=self.finger_width,
++        )
++        side_edge, deck_edge, _ = settings.edgeObjects(self, add=False)
++        rear = [(x, top + y) for x, y in self.finger_edge(
++            bottom_top - top, [y - top for y in anchors], 0, -stock, finger_width=12)]
++        front = [(24, top)]
++        holes = []
++        for level in levels[:-1]:
++            underside = level + stock + 8
++            front.extend(((depth, level - 24), (depth, underside), (24, underside)))
++            center = level + stock / 2
++            holes.extend(((21, center, 12, stock), (depth - 16, center, 12, stock)))
++        front.extend(((depth, bottom_top - 24), (depth, bottom_top)))
++        support = [*rear, *reversed(front)]
++        bottom_joint = [(rear[-1], front[-1], side_edge)]
++        self.draw_profile(support, "right", "Left shelf support", holes, joint_edges=bottom_joint)
++        self.draw_profile(support, "right mirror", "Right shelf support", holes, joint_edges=bottom_joint)
++
++        clear_width = width - 2 * (self.shelf_side_inset + stock)
++        edge = [(0, 0), (0, 15), (-stock, 15), (-stock, 27), (0, 27),
++                (0, depth - 22), (-stock, depth - 22), (-stock, depth - 10),
++                (0, depth - 10), (0, depth)]
++        shelf = [*edge, *((clear_width - x, y) for x, y in reversed(edge))]
++        for index in range(len(levels) - 1):
++            self.draw_profile(shelf, "right", f"Upper shelf {index + 1}")
++        self.draw_bottom_shelf(clear_width, depth, stock, deck_edge)
++
++    def draw_bottom_shelf(self, clear_width, depth, stock, deck_edge):
++        left, right = -stock, clear_width + stock
++        left_rear, left_front = (left, 0), (left, depth)
++        right_rear, right_front = (right, 0), (right, depth)
++        rear = self.finger_edge(clear_width, self.bottom_rear_fingers(clear_width), 0, -stock)
++        # Include the rear fingers between the two full-length opposing side edges.
++        shelf = [left_rear, left_front, right_front, right_rear,
++                 *((across, projection) for projection, across in reversed(rear[1:-1]))]
++        joints = [(left_rear, left_front, deck_edge), (right_rear, right_front, deck_edge)]
++        self.draw_profile(shelf, "right", "Bottom finger-jointed shelf", joint_edges=joints)
 +
 +    def render(self):
 +        width, height, stock = self.x, self.y, self.thickness
@@ -63,6 +146,8 @@ index 0000000..864e8c3
 +            raise ValueError("Choose a supported wallboard width and height.")
 +        if stock not in (3, 6):
 +            raise ValueError("Use 3 mm or 6 mm stock.")
++        if self.shelf_count and not 80 <= self.shelf_depth <= 200:
++            raise ValueError("Choose a shelf depth from 80 to 200 mm.")
 +        rows = self.cleat_count or (1 if height == 282 else 2)
 +        if height != 282 and rows != 2:
 +            raise ValueError("390 mm and 462 mm wallboards require two hook rows.")
@@ -78,7 +163,8 @@ index 0000000..864e8c3
 +        top = [(stock + along, depth) for depth, along in self.finger_edge(brace_width, brace_starts, 0, stock)]
 +        bottom = [(x, height - y) for x, y in top]
 +        panel = [*bottom[:-1], *reversed(right[1:]), *reversed(top[1:]), *left[:-1]]
-+        self.draw_profile(panel, "right", "Back panel")
++        shelf_holes = self.shelf_panel_holes(width, height, stock) if self.shelf_count else ()
++        self.draw_profile(panel, "right", "Back panel", shelf_holes)
 +        rear_web = 12
 +        # The upper rear corner of each side seats the end tab of the top brace.
 +        rear = [(stock, 0), (stock, stock), (0, stock)]
@@ -105,3 +191,5 @@ index 0000000..864e8c3
 +        bottom_brace = [*self.finger_edge(brace_width, brace_starts, bottom_depth, bottom_depth + stock),
 +                        (0, brace_width), (0, 0)]
 +        self.draw_profile(bottom_brace, "right", "Bottom brace")
++        if self.shelf_count:
++            self.draw_shelves(width, height, stock)

@@ -1,0 +1,22 @@
+version: 2
+kind: neat-french-cleat-wallboard
+stock:
+  widthMm: 300
+  depthMm: 470
+  thicknessMm: 6
+  burnMm: 0.1
+  edgeClearanceMm: 3
+  partSpacingMm: 2
+boards:
+  - id: double-shelf
+    name: Small parts
+    widthMm: 150
+    heightMm: 282
+    cleatCount: 1
+    shelves: {count: 2, depthMm: 100}
+  - id: tall-shelf
+    name: Taller supplies
+    widthMm: 150
+    heightMm: 462
+    cleatCount: 2
+    shelves: {count: 1, depthMm: 120}

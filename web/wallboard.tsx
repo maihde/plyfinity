@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { stringify } from 'yaml'
 import {
+  DEFAULT_SHELF_DEPTH_MM, MAX_SHELF_DEPTH_MM, MAX_WALLBOARD_SHELVES, MIN_SHELF_DEPTH_MM,
   WALLBOARD_HEIGHTS, WALLBOARD_THICKNESSES, WALLBOARD_WIDTHS,
   type WallboardCutJobV1, type WallboardHeight, type WallboardStock, type WallboardThickness,
 } from '../shared/wallboard'
@@ -201,7 +202,8 @@ function App() {
                   onClick={() => selectBoard(entry.id)}>
                   <span className="wallboard-name">{entry.name}</span>
                   <span className="wallboard-card-meta">{entry.widthMm} × {entry.heightMm} mm · {
-                    entry.position ? `Row ${entry.position.topRow + 1}` : 'Unplaced'}</span>
+                    entry.position ? `Row ${entry.position.topRow + 1}` : 'Unplaced'}{entry.shelves &&
+                    ` · ${entry.shelves.count} ${entry.shelves.count === 1 ? 'shelf' : 'shelves'}`}</span>
                   {fitIssues.has(entry.id) && <span className="wallboard-card-issue">Needs larger stock</span>}
                 </button>
                 <label className="check-setting wallboard-output">
@@ -248,6 +250,31 @@ function App() {
                   onChange={event => updateBoard({ cleatCount: event.target.checked ? 2 : 1 })} />
                 <span>Add a second hook row</span>
               </label>}
+              <div className="wallboard-fields">
+                <label className="number-field"><span>Shelves</span>
+                  <select className="wallboard-select" value={board.shelves?.count ?? 0} onChange={event => {
+                    const count = Number(event.target.value)
+                    const depthMm = board.shelves?.depthMm ?? DEFAULT_SHELF_DEPTH_MM
+                    updateBoard({ shelves: count ? { count, depthMm } : undefined })
+                  }}>
+                    <option value={0}>None</option>
+                    {Array.from({ length: MAX_WALLBOARD_SHELVES }, (_, index) =>
+                      <option key={index + 1} value={index + 1}>{index + 1}</option>)}
+                  </select>
+                </label>
+                {board.shelves && <NumberField label="Shelf depth" min={MIN_SHELF_DEPTH_MM} max={MAX_SHELF_DEPTH_MM}
+                  unit="mm" value={board.shelves.depthMm}
+                  onCommit={depthMm => {
+                    if (board.shelves) updateBoard({ shelves: { ...board.shelves, depthMm } })
+                  }} />}
+              </div>
+              {board.shelves && <details className="wallboard-calibration"><summary>Shelf assembly</summary>
+                <ol className="wallboard-shelf-steps">
+                  {board.shelves.count > 1 && <li>Fit the upper shelves between the two front supports, with their tabs in the closed slots.</li>}
+                  <li>Press the bottom shelf up into the finger joints along both supports.</li>
+                  <li>Dry-fit the assembly by seating the support and bottom shelf tabs in the back panel. Glue the joints during final assembly.</li>
+                </ol>
+              </details>}
               <PositionControls board={board} wall={wall} place={at => placeBoard(board.id, at)} findSpace={findSpace} />
             </fieldset>}
           </section>

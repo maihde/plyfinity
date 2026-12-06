@@ -18,6 +18,7 @@ from plyengine.fabricate import export, generate
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/wallboard.yaml"
 BATCH_FIXTURE = FIXTURE.with_name("mixed-wallboards.yaml")
+SHELF_FIXTURE = FIXTURE.with_name("shelf-wallboards.yaml")
 ROLES = {"back-panel", "left-side", "right-side", "top-brace", "bottom-brace"}
 
 
@@ -175,6 +176,110 @@ def test_wallboard_batch_rejects_overflow_duplicate_ids_and_oversized_boards():
     with pytest.raises(JobError, match="tall-board") as exc:
         read_job(yaml.safe_dump(job).encode())
     assert exc.value.part_id == "tall-board-back-panel"
+
+
+@pytest.mark.parametrize(("stock", "width", "height", "count", "depth"), [
+    (3, 54, 282, 4, 80),
+    (6, 54, 282, 1, 80),
+    (6, 150, 282, 2, 100),
+    (3, 150, 390, 3, 137),
+    (6, 150, 462, 1, 120),
+])
+def test_shelf_joinery_matches_the_wallboard_and_decks(tmp_path, stock, width, height, count, depth):
+    job = yaml.safe_load(FIXTURE.read_bytes())
+    job["board"].update(widthMm=width, heightMm=height, shelves={"count": count, "depthMm": depth})
+    job["stock"].update(widthMm=510, depthMm=510, thicknessMm=stock, burnMm=0)
+    _, groups = generate(read_job(yaml.safe_dump(job).encode()), tmp_path, time.monotonic() + 20)
+    parts = {part["role"]: outlines(paths) for part, paths in groups.values()}
+    upper = [f"shelf-{index}" for index in range(1, count)]
+    assert set(parts) == ROLES | {"shelf-left-support", "shelf-right-support", "bottom-shelf", *upper}
+    assert all(path.isclosed() for paths in parts.values() for path in paths)
+
+    *panel_holes, panel = parts["back-panel"]
+    left, right, top, _ = panel.bbox()
+    bottom_face = height - 12
+    support_top = max(24, bottom_face - max(240, count * 88))
+    support_height = bottom_face - support_top
+    anchors = [support_top + 12, (support_top + bottom_face) // 2 - 6, bottom_face - 36]
+    clear_width = width - 2 * (11 + stock)
+    rear_fingers = 2 if clear_width < 30 else 3
+    rear_margin = (clear_width - (12 * rear_fingers - 6)) / 2
+    finger_count = (depth - 6) // 12
+    end_land = (depth - 12 * finger_count + 6) / 2
+    side_fingers = [(end_land + 12 * index, end_land + 12 * index + 6) for index in range(finger_count)]
+    side_lands = list(zip([0, *(end for _, end in side_fingers)], [*(start for start, _ in side_fingers), depth]))
+    assert len(panel_holes) == 6 + rear_fingers
+    for holes, x in ((panel_holes[:3], left + 11), (panel_holes[3:6], right - 11 - stock)):
+        for hole, y in zip(holes, anchors):
+            assert hole.bbox() == pytest.approx((x, x + stock, top + y, top + y + 12))
+    for index, hole in enumerate(panel_holes[6:]):
+        x = left + 11 + stock + rear_margin + 12 * index
+        assert hole.bbox() == pytest.approx((x, x + 6, top + bottom_face - stock - 2, top + bottom_face))
+
+    for role in ("shelf-left-support", "shelf-right-support"):
+        *shelf_holes, support = parts[role]
+        left, right, top, bottom = support.bbox()
+        is_mirror = role == "shelf-right-support"
+        assert (right - left, bottom - top) == pytest.approx((support_height, depth + stock))
+        assert relative(straight_spans(support, bottom), right if is_mirror else left, -1 if is_mirror else 1) == [
+            (y - support_top, y - support_top + 12) for y in anchors
+        ]
+        assert len(shelf_holes) == 2 * (count - 1)
+        mortises = []
+        for hole in shelf_holes:
+            assert not support.intersect(hole)
+            h_left, h_right, h_top, h_bottom = hole.bbox()
+            level = right - h_right if is_mirror else h_left - left
+            mortises.append((level, h_right - h_left, bottom - stock - h_bottom, bottom - stock - h_top))
+        for index in range(count - 1):
+            level = int((bottom_face - stock - support_top) * (index + 1) / count + 0.5)
+            assert mortises[index * 2] == pytest.approx((level, stock, 15, 27))
+            assert mortises[index * 2 + 1] == pytest.approx((level, stock, depth - 22, depth - 10))
+        tip_x = left if is_mirror else right
+        root_x = tip_x + stock if is_mirror else tip_x - stock
+        depth_zero = bottom - stock
+        assert relative(straight_spans(support, tip_x, vertical=True), depth_zero, -1) == side_fingers
+        assert relative(straight_spans(support, root_x, vertical=True), depth_zero, -1) == side_lands
+
+    for role in upper:
+        deck, = parts[role]
+        left, right, top, bottom = deck.bbox()
+        assert (right - left, bottom - top) == pytest.approx((depth, width - 22))
+        for y in (top, bottom):
+            assert relative(straight_spans(deck, y), left) == [(15, 27), (depth - 22, depth - 10)]
+
+    deck, = parts["bottom-shelf"]
+    left, right, top, bottom = deck.bbox()
+    assert (right - left, bottom - top) == pytest.approx((depth + stock, width - 22))
+    for rim, recess in ((top, top + stock), (bottom, bottom - stock)):
+        assert relative(straight_spans(deck, recess), left + stock) == side_fingers
+        assert relative(straight_spans(deck, rim), left + stock) == side_lands
+    assert relative(straight_spans(deck, left, vertical=True), top + stock) == [
+        (rear_margin + 12 * index, rear_margin + 12 * index + 6) for index in range(rear_fingers)
+    ]
+
+
+def test_shelf_fixture_packs_with_burn_and_keeps_board_roles():
+    with ZipFile(io.BytesIO(export(SHELF_FIXTURE.read_bytes()))) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        parts = [part for sheet in manifest["sheets"] for part in sheet["parts"]]
+        shared = ROLES | {"shelf-left-support", "shelf-right-support", "bottom-shelf"}
+        assert {part["role"] for part in parts if part["boardId"] == "double-shelf"} == shared | {"shelf-1"}
+        assert {part["role"] for part in parts if part["boardId"] == "tall-shelf"} == shared
+        assert len(parts) == 17
+        for sheet in manifest["sheets"]:
+            svg = ET.fromstring(archive.read(sheet["file"]))
+            assert {element.get("id") for element in svg} == {part["id"] for part in sheet["parts"]}
+
+
+def test_shelf_depth_that_outgrows_stock_reports_the_shelf_support():
+    job = yaml.safe_load(FIXTURE.read_bytes())
+    job["board"].update(widthMm=54, shelves={"count": 1, "depthMm": 200})
+    job["stock"].update(widthMm=300, depthMm=150)
+    with pytest.raises(JobError) as exc:
+        export(yaml.safe_dump(job).encode())
+    assert exc.value.code == "oversized_part"
+    assert exc.value.part_id == "wallboard-a-shelf-left-support"
 
 
 def test_long_engraving_wraps_inside_a_narrow_panel():

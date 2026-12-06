@@ -54,6 +54,8 @@ def generator_entries(job):
             if board.get("name"):
                 source["boardName"] = board["name"]
             args = {"x": board["widthMm"], "y": board["heightMm"], "cleat_count": board["cleatCount"]}
+            if shelves := board.get("shelves"):
+                args.update(shelf_count=shelves["count"], shelf_depth=shelves["depthMm"])
             sources.append(("NeatFrenchCleatWallboard", args, source))
         return sources
     stock = job["stock"]
@@ -105,7 +107,7 @@ def generate(job, directory, deadline):
     boxes_cli(["--multi-generator", "batch.yaml", "."], directory, deadline)
     groups = {}
     filenames = []
-    for index, (_, _, source) in enumerate(sources):
+    for index, (_, args, source) in enumerate(sources):
         name = f"part_{index}.svg"
         filenames.append(name)
         owner = source.get("boardId") or source.get("trayId") or source["baseId"]
@@ -115,6 +117,9 @@ def generate(job, directory, deadline):
             raise JobError("generation_failed", f"Boxes.py returned no drawing for {owner}.", part_id=owner) from exc
         drawing_groups = root.findall(f"{{{SVG}}}g")
         part_roles = WALLBOARD_PARTS if "boardId" in source else None
+        if part_roles and (shelf_count := args.get("shelf_count")):
+            part_roles += ("shelf-left-support", "shelf-right-support",
+                           *(f"shelf-{level}" for level in range(1, shelf_count)), "bottom-shelf")
         if part_roles and len(drawing_groups) != len(part_roles):
             raise JobError("invalid_geometry", "Boxes.py returned an unexpected number of wallboard parts.", 502)
         if not drawing_groups:
@@ -211,8 +216,10 @@ def export(job_yaml, output_format="svg"):
     width, height = stock["widthMm"], stock["depthMm"]
     manifest = {"version": 1, "engineRevision": ENGINE_REVISION, "boxesRevision": BOXES_REVISION, "stock": stock,
                 "format": output_format, "sheets": []}
+    shelved_boards = set()
     if job.get("kind") == WALLBOARD_KIND:
         manifest["kind"] = WALLBOARD_KIND
+        shelved_boards = {board["id"] for board in wallboards(job) if "shelves" in board}
     result = io.BytesIO()
     with ZipFile(result, "w") as archive:
         total_area = 0
@@ -233,7 +240,9 @@ def export(job_yaml, output_format="svg"):
                                       style="fill:none;stroke-linecap:round;stroke-linejoin:round")
                 if part.get("role") == "back-panel" and part.get("boardName"):
                     try:
-                        engraving = board_name_path(part["boardName"], item["bbox"], stock["thicknessMm"])
+                        thickness = stock["thicknessMm"]
+                        side_inset = 13 + thickness if part["boardId"] in shelved_boards else None
+                        engraving = board_name_path(part["boardName"], item["bbox"], thickness, side_inset=side_inset)
                     except ValueError as exc:
                         raise JobError("invalid_dimensions", f"Board {part['boardId']}. {exc}", part_id=part["id"]) from exc
                     if engraving:

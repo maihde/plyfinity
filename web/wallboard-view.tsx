@@ -1,5 +1,5 @@
 import { useRef, useState, type PointerEvent } from 'react'
-import { WALLBOARD_HOOK_SEATS } from '../shared/wallboard'
+import { SHELF_SIDE_INSET_MM, WALLBOARD_HOOK_SEATS, wallboardShelfLevels } from '../shared/wallboard'
 import {
   CLEAT_PITCH, boardTop, canPlaceWallboard, type WallboardDraft, type WallboardPosition, type WorkspaceBoard,
 } from './wallboard-project'
@@ -80,6 +80,7 @@ export function WallboardView({ draft, selected, select, place }: {
           const active = selected === board.id
           const maxLabel = Math.max(2, Math.floor((board.widthMm - 12) / 9))
           const label = board.name.length > maxLabel ? `${board.name.slice(0, maxLabel - 1)}…` : board.name
+          const levels = board.shelves && wallboardShelfLevels(board.heightMm, board.shelves.count, draft.stock.thicknessMm).deckTops
           return <g key={board.id} role="button" tabIndex={0} aria-label={`Select ${board.name} on wall`}
             aria-pressed={active} data-left-mm={at.leftMm} data-top-row={at.topRow + 1}
             className="mounted-wallboard" transform={`translate(${at.leftMm} ${boardTop(at)})`}
@@ -97,6 +98,8 @@ export function WallboardView({ draft, selected, select, place }: {
             {WALLBOARD_HOOK_SEATS.slice(0, board.cleatCount).map(seat =>
               <line key={seat} className="wallboard-hook-guide" x1={6} x2={board.widthMm - 6}
                 y1={seat} y2={seat} aria-hidden="true" />)}
+            {levels?.map(level => <line key={level} className="wallboard-shelf-guide" x1={SHELF_SIDE_INSET_MM}
+              x2={board.widthMm - SHELF_SIDE_INSET_MM} y1={level} y2={level} aria-hidden="true" />)}
           </g>
         })}
         {preview && <rect className="wallboard-ghost" aria-hidden="true"
