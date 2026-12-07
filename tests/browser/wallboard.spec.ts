@@ -11,6 +11,7 @@ test('configures shelves per board, restores the draft, and exports the shelf jo
   const supports = page.getByRole('combobox', { name: 'Shelf supports' })
   const first = page.getByRole('button', { name: 'Select Wallboard 1 on wall' })
   await expect(count).toBeEnabled()
+  await page.getByRole('combobox', { name: 'Stock thickness' }).selectOption('3')
   await expect(count).toHaveValue('0')
   await count.selectOption('2')
   await expect(supports).toHaveValue('standard')
@@ -45,6 +46,7 @@ test('configures shelves per board, restores the draft, and exports the shelf jo
   await expect(page.getByRole('img', { name: 'Cut paths for sheet 1' })).toBeVisible()
   const files = unzipSync(await response.body())
   const manifest = JSON.parse(strFromU8(files['manifest.json']))
+  expect(manifest.stock.thicknessMm).toBe(3)
   const parts: { boardId: string; role: string }[] = manifest.sheets.flatMap((sheet: { parts: object[] }) => sheet.parts)
   expect(parts.filter(part => part.boardId === job.boards[0].id).map(part => part.role).sort()).toEqual([
     'back-panel', 'bottom-brace', 'bottom-shelf', 'left-side', 'right-side', 'shelf-1',

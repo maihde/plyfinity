@@ -216,7 +216,7 @@ def test_shelf_joinery_matches_the_wallboard_and_decks(tmp_path, stock, width, h
             assert hole.bbox() == pytest.approx((x, x + stock, top + y, top + y + 12))
     for index, hole in enumerate(panel_holes[6:]):
         x = left + 11 + stock + rear_margin + 12 * index
-        assert hole.bbox() == pytest.approx((x, x + 6, top + bottom_face - stock - 2, top + bottom_face))
+        assert hole.bbox() == pytest.approx((x, x + 6, top + bottom_face - stock, top + bottom_face))
 
     for role in ("shelf-left-support", "shelf-right-support"):
         *shelf_holes, support = parts[role]
@@ -288,8 +288,12 @@ def test_slim_supports_reduce_cut_part_area_without_changing_mating_parts(tmp_pa
             assert reduced == standard
 
 
-def test_shelf_fixture_packs_with_burn_and_keeps_board_roles():
-    with ZipFile(io.BytesIO(export(SHELF_FIXTURE.read_bytes()))) as archive:
+@pytest.mark.parametrize("stock", [3, 6])
+def test_shelf_fixture_packs_with_burn_and_keeps_board_roles(stock):
+    job = yaml.safe_load(SHELF_FIXTURE.read_bytes())
+    job["stock"]["thicknessMm"] = stock
+    kerf = 2 * job["stock"]["burnMm"]
+    with ZipFile(io.BytesIO(export(yaml.safe_dump(job).encode()))) as archive:
         manifest = json.loads(archive.read("manifest.json"))
         parts = [part for sheet in manifest["sheets"] for part in sheet["parts"]]
         shared = ROLES | {"shelf-left-support", "shelf-right-support", "bottom-shelf"}
@@ -297,17 +301,27 @@ def test_shelf_fixture_packs_with_burn_and_keeps_board_roles():
         assert {part["role"] for part in parts if part["boardId"] == "tall-shelf"} == shared
         assert len(parts) == 17
         curved_supports = set()
+        shelf_panels = set()
         for sheet in manifest["sheets"]:
             svg = ET.fromstring(archive.read(sheet["file"]))
             assert {element.get("id") for element in svg} == {part["id"] for part in sheet["parts"]}
             for group in svg:
                 part_id = group.get("id")
+                if part_id in {"double-shelf-back-panel", "tall-shelf-back-panel"}:
+                    cuts = [path for path in group if path.get("data-operation") == "cut"]
+                    contours = outlines(cuts)
+                    assert len(contours) == 10
+                    for slot in contours[-4:-1]:
+                        left, right, top, bottom = slot.bbox()
+                        assert (right - left, bottom - top) == pytest.approx((6 - kerf, stock - kerf))
+                    shelf_panels.add(part_id)
                 if part_id in {"double-shelf-shelf-left-support", "double-shelf-shelf-right-support"}:
                     cuts = [path for path in group if path.get("data-operation") == "cut"]
                     assert any(isinstance(segment, CubicBezier) and abs(segment.end - segment.start) > 4
                                for contour in outlines(cuts) for segment in contour)
                     curved_supports.add(part_id)
         assert len(curved_supports) == 2
+        assert len(shelf_panels) == 2
 
 
 def test_shelf_depth_that_outgrows_stock_reports_the_shelf_support():

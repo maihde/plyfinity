@@ -1,9 +1,9 @@
 diff --git a/boxes/generators/neatfrenchcleatwallboard.py b/boxes/generators/neatfrenchcleatwallboard.py
 new file mode 100644
-index 0000000..1cc63e2
+index 0000000..923b7ac
 --- /dev/null
 +++ b/boxes/generators/neatfrenchcleatwallboard.py
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,217 @@
 +# SPDX-License-Identifier: GPL-3.0-or-later
 +import math
 +
@@ -103,9 +103,8 @@ index 0000000..1cc63e2
 +        holes = [(x, y + 6, stock, 12) for x in (inset, width - inset) for y in anchors]
 +        inner_edge = self.shelf_side_inset + stock
 +        fingers = self.bottom_rear_fingers(width - 2 * inner_edge)
-+        # Keep clearance above the rear fingers while seating the assembled supports.
-+        holes.extend((inner_edge + start + self.finger_width / 2, levels[-1] + stock / 2 - 1,
-+                      self.finger_width, stock + 2) for start in fingers)
++        holes.extend((inner_edge + start + self.finger_width / 2, levels[-1] + stock / 2,
++                      self.finger_width, stock) for start in fingers)
 +        return holes
 +
 +    def shelf_support_front(self, top, levels, depth, stock):
