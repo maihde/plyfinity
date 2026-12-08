@@ -87,6 +87,9 @@ h1, h2, p { margin: 0; }
 .wallboard-shelf-guide { pointer-events: none; stroke: var(--forest); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .wallboard-shelf-steps { margin: 8px 0 0; padding-left: 1.3rem; font-size: .8rem; }
 .wallboard-shelf-steps li + li { margin-top: 5px; }
+.wallboard-grid-controls { min-width: 0; margin: 0; padding: 0; border: 0; }
+.wallboard-grid-controls legend { padding: 0; font-size: .8rem; font-weight: 650; }
+.wallboard-grid-controls small { color: #536054; font-size: .72rem; }
 .wallboard-ghost { fill: #6ca38245; stroke: #2a664c; stroke-width: 2; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
 .wallboard-ghost[data-valid="false"] { fill: #b95c462c; stroke: #993f2b; }
 .project-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }

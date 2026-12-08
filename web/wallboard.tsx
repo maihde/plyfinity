@@ -4,8 +4,8 @@ import { createRoot } from 'react-dom/client'
 import { stringify } from 'yaml'
 import {
   DEFAULT_SHELF_DEPTH_MM, MAX_SHELF_DEPTH_MM, MAX_WALLBOARD_SHELVES, MIN_SHELF_DEPTH_MM,
-  WALLBOARD_HEIGHTS, WALLBOARD_THICKNESSES, WALLBOARD_WIDTHS,
-  type WallboardCutJobV1, type WallboardHeight, type WallboardStock, type WallboardThickness,
+  WALLBOARD_HEIGHTS, WALLBOARD_THICKNESSES, WALLBOARD_WIDTHS, wallboardShelfGrid,
+  type WallboardCutJobV1, type WallboardHeight, type WallboardShelves, type WallboardStock, type WallboardThickness,
 } from '../shared/wallboard'
 import { AboutLink, AppPicker, wallboardApp } from './app-picker'
 import { requestCutSheets, useExportCooldown } from './cut-sheets'
@@ -21,6 +21,30 @@ import { WallboardView } from './wallboard-view'
 import './style.css'
 
 const archiveName = 'plyfinity-wallboard-cut-sheets.zip'
+
+function ShelfGridControls({ shelves, widthMm, thicknessMm, change }: {
+  shelves: WallboardShelves; widthMm: number; thicknessMm: WallboardThickness
+  change: (shelves: WallboardShelves) => void
+}) {
+  const { columns, rows } = wallboardShelfGrid(widthMm, shelves.depthMm, thicknessMm)
+  const levels = shelves.gridfinityLevels ?? []
+  const fits = columns > 0 && rows > 0
+  return <fieldset className="wallboard-grid-controls">
+    <legend>Gridfinity cutouts</legend>
+    <small>{fits ? `${columns} × ${rows} cells per selected shelf` : 'Increase the shelf size to fit a Gridfinity cell.'}</small>
+    {Array.from({ length: shelves.count }, (_, index) => {
+      const level = shelves.count - index
+      const enabled = levels.includes(level)
+      return <label key={level} className="check-setting">
+        <input type="checkbox" checked={enabled} disabled={!fits && !enabled} onChange={event => {
+          const next = event.target.checked ? [...levels, level].sort((a, b) => a - b) : levels.filter(item => item !== level)
+          change({ ...shelves, gridfinityLevels: next.length ? next : undefined })
+        }} />
+        <span>{level === 1 ? 'Bottom shelf' : `Shelf ${index + 1}`}</span>
+      </label>
+    })}
+  </fieldset>
+}
 
 function PositionControls({ board, wall, place, findSpace }: {
   board: WorkspaceBoard; wall: CleatWall
@@ -255,7 +279,10 @@ function App() {
                   <select className="wallboard-select" value={board.shelves?.count ?? 0} onChange={event => {
                     const count = Number(event.target.value)
                     const depthMm = board.shelves?.depthMm ?? DEFAULT_SHELF_DEPTH_MM
-                    updateBoard({ shelves: count ? { ...board.shelves, count, depthMm } : undefined })
+                    const gridfinityLevels = board.shelves?.gridfinityLevels?.filter(level => level <= count)
+                    updateBoard({ shelves: count ? {
+                      ...board.shelves, count, depthMm, gridfinityLevels: gridfinityLevels?.length ? gridfinityLevels : undefined,
+                    } : undefined })
                   }}>
                     <option value={0}>None</option>
                     {Array.from({ length: MAX_WALLBOARD_SHELVES }, (_, index) =>
@@ -280,6 +307,8 @@ function App() {
                   <option value="slim">Slim</option>
                 </select>
               </label>}
+              {board.shelves && <ShelfGridControls shelves={board.shelves} widthMm={board.widthMm} thicknessMm={stock.thicknessMm}
+                change={shelves => updateBoard({ shelves })} />}
               {board.shelves && <details className="wallboard-calibration"><summary>Shelf assembly</summary>
                 <ol className="wallboard-shelf-steps">
                   {board.shelves.count > 1 && <li>Fit the upper shelves between the two front supports, with their tabs in the closed slots.</li>}

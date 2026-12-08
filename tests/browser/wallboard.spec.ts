@@ -9,6 +9,9 @@ test('configures shelves per board, restores the draft, and exports the shelf jo
   const count = page.getByRole('combobox', { name: 'Shelves' })
   const depth = page.getByRole('spinbutton', { name: 'Shelf depth' })
   const supports = page.getByRole('combobox', { name: 'Shelf supports' })
+  const grid = page.getByRole('group', { name: 'Gridfinity cutouts' })
+  const bottomGrid = grid.getByRole('checkbox', { name: 'Bottom shelf' })
+  const upperGrid = grid.getByRole('checkbox', { name: 'Shelf 1', exact: true })
   const first = page.getByRole('button', { name: 'Select Wallboard 1 on wall' })
   await expect(count).toBeEnabled()
   await page.getByRole('combobox', { name: 'Stock thickness' }).selectOption('3')
@@ -17,7 +20,19 @@ test('configures shelves per board, restores the draft, and exports the shelf jo
   await expect(supports).toHaveValue('standard')
   await supports.selectOption('slim')
   await count.selectOption('3')
+  await expect(grid).toContainText('2 × 2 cells')
+  await bottomGrid.check()
+  await upperGrid.check()
   await count.selectOption('2')
+  await expect(bottomGrid).toBeChecked()
+  await expect(upperGrid).not.toBeChecked()
+  const boardWidth = page.getByRole('combobox', { name: 'Board width' })
+  await boardWidth.selectOption('54')
+  await expect(page.getByRole('status')).toContainText('Increase the shelf size')
+  await expect(page.getByRole('button', { name: 'Generate cut sheets' })).toBeDisabled()
+  await expect(bottomGrid).toBeEnabled()
+  await expect(upperGrid).toBeDisabled()
+  await boardWidth.selectOption('150')
   await expect(depth).toHaveValue('100')
   await depth.fill('140')
   await depth.press('Enter')
@@ -30,12 +45,14 @@ test('configures shelves per board, restores the draft, and exports the shelf jo
   await expect(count).toHaveValue('2')
   await expect(depth).toHaveValue('140')
   await expect(supports).toHaveValue('slim')
+  await expect(grid).toContainText('2 × 3 cells')
+  await expect(bottomGrid).toBeChecked()
 
   const [download] = await Promise.all([
     page.waitForEvent('download'), page.getByRole('button', { name: 'Download YAML' }).click(),
   ])
   const job = parse(await readFile((await download.path())!, 'utf8'))
-  expect(job.boards[0].shelves).toEqual({ count: 2, depthMm: 140, supportStyle: 'slim' })
+  expect(job.boards[0].shelves).toEqual({ count: 2, depthMm: 140, supportStyle: 'slim', gridfinityLevels: [1] })
   expect(job.boards[1].shelves).toBeUndefined()
 
   const [response] = await Promise.all([
@@ -53,6 +70,13 @@ test('configures shelves per board, restores the draft, and exports the shelf jo
     'shelf-left-support', 'shelf-right-support', 'top-brace',
   ])
   expect(parts.filter(part => part.boardId === job.boards[1].id)).toHaveLength(5)
+  const svgFiles = manifest.sheets.map((sheet: { file: string }) => strFromU8(files[sheet.file])) as string[]
+  const deckCuts = await page.evaluate(({ svgFiles, id }) => {
+    const sheets = svgFiles.map(svg => new DOMParser().parseFromString(svg, 'image/svg+xml'))
+    return ['bottom-shelf', 'shelf-1'].map(role =>
+      sheets.map(sheet => sheet.getElementById(`${id}-${role}`)).find(Boolean)?.querySelectorAll('[data-operation="cut"]').length)
+  }, { svgFiles, id: job.boards[0].id as string })
+  expect(deckCuts).toEqual([7, 1])
   await page.getByRole('button', { name: 'Close preview' }).click()
   await count.selectOption('0')
   page.once('dialog', dialog => dialog.accept())
@@ -60,6 +84,8 @@ test('configures shelves per board, restores the draft, and exports the shelf jo
   await expect(count).toHaveValue('2')
   await expect(depth).toHaveValue('140')
   await expect(supports).toHaveValue('slim')
+  await expect(bottomGrid).toBeChecked()
+  await expect(upperGrid).not.toBeChecked()
 })
 
 test('packs enabled wallboards of different sizes, including an unplaced board', async ({ page }) => {

@@ -22,6 +22,10 @@ export function validateWallboardJob(value: unknown): WallboardCutJob {
   for (const board of wallboardsIn(value)) {
     if (ids.has(board.id)) throw new InvalidWallboardJob(`Duplicate board ID ${board.id}.`, board.id)
     ids.add(board.id)
+    const shelves = board.shelves
+    if (shelves?.gridfinityLevels?.some(level => level > shelves.count)) {
+      throw new InvalidWallboardJob(`Board ${board.id} has a Gridfinity level above its shelf count.`, board.id)
+    }
   }
   return value
 }

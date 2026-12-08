@@ -1,9 +1,9 @@
 diff --git a/boxes/generators/neatfrenchcleatwallboard.py b/boxes/generators/neatfrenchcleatwallboard.py
 new file mode 100644
-index 0000000..923b7ac
+index 0000000..f1844a6
 --- /dev/null
 +++ b/boxes/generators/neatfrenchcleatwallboard.py
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,250 @@
 +# SPDX-License-Identifier: GPL-3.0-or-later
 +import math
 +
@@ -20,6 +20,11 @@ index 0000000..923b7ac
 +    side_depth = 18
 +    bottom_brace_depth = 6
 +    shelf_side_inset = 11
++    # Match the standard Gridfinity base geometry.
++    grid_pitch = 42
++    grid_opening = 38
++    grid_radius = 1.6
++    grid_rim = 6
 +
 +    def __init__(self):
 +        super().__init__()
@@ -35,12 +40,17 @@ index 0000000..923b7ac
 +                                    help="Shelf projection in mm (80–200)")
 +        self.argparser.add_argument("--shelf_support_style", choices=("standard", "slim"), default="standard",
 +                                    help="Profile of the vertical shelf supports")
++        self.argparser.add_argument("--shelf_gridfinity", type=lambda value: tuple(map(int, value.split(","))),
++                                    default=(), help="Comma-separated Gridfinity shelf levels, numbered from the bottom")
 +
 +    def finger_edge(self, length, starts, base, tip, finger_width=None):
 +        """Return (across, along) points for one side of a matched finger joint."""
-+        points = [(base, 0)] if starts[0] else []
-+        for start in starts:
-+            end = start + (finger_width or self.finger_width)
++        width = finger_width or self.finger_width
++        return self.tabbed_edge(length, [(start, start + width) for start in starts], base, tip)
++
++    def tabbed_edge(self, length, spans, base, tip):
++        points = [(base, 0)] if spans[0][0] else []
++        for start, end in spans:
 +            if start > 0:
 +                points.append((base, start))
 +            points.extend(((tip, start), (tip, end)))
@@ -78,8 +88,8 @@ index 0000000..923b7ac
 +            # Enter in the first edge's local frame and remove its burn offset.
 +            origin_x, origin_y = points[0]
 +            self.moveTo(-setbacks[-1], -self.burn, -directions[0])
-+            for x, y, width, height in holes:
-+                self.rectangularHole(x - origin_x, -y - origin_y, width, height)
++            for x, y, width, height, *radius in holes:
++                self.rectangularHole(x - origin_x, -y - origin_y, width, height, *radius)
 +
 +        self.polygonWall(borders, edge=profile_edges, correct_corners=False, move=move, label=label,
 +                         callback=[mortises] if holes else None)
@@ -96,6 +106,12 @@ index 0000000..923b7ac
 +        count = min(3, int((width + self.finger_width) // (2 * self.finger_width)))
 +        start = (width - (2 * count - 1) * self.finger_width) / 2
 +        return [start + 2 * self.finger_width * index for index in range(count)]
++
++    @classmethod
++    def shelf_grid_size(cls, width, depth, stock):
++        clear_width = width - 2 * (cls.shelf_side_inset + stock)
++        allowance = 2 * cls.grid_rim - (cls.grid_pitch - cls.grid_opening)
++        return tuple(max(0, math.floor((span - allowance) / cls.grid_pitch)) for span in (clear_width, depth))
 +
 +    def shelf_panel_holes(self, width, height, stock):
 +        _, _, levels, anchors = self.shelf_levels(height, stock)
@@ -130,7 +146,7 @@ index 0000000..923b7ac
 +                    points.append((spine, underside))
 +        return points, radii
 +
-+    def draw_shelves(self, width, height, stock):
++    def draw_shelves(self, width, height, stock, grid_size):
 +        depth = self.shelf_depth
 +        top, _, levels, anchors = self.shelf_levels(height, stock)
 +        bottom_top = levels[-1]
@@ -141,23 +157,32 @@ index 0000000..923b7ac
 +        rear = [(x, top + y) for x, y in self.finger_edge(
 +            bottom_top - top, [y - top for y in anchors], 0, -stock, finger_width=12)]
 +        front, radii = self.shelf_support_front(top, levels, depth, stock)
-+        holes = [(x, level + stock / 2, 12, stock)
-+                 for level in levels[:-1] for x in (21, depth - 16)]
++        rear_tab, front_tab = (15, 27), (depth - 22, depth - 10)
++        # Use the space between the end tabs while leaving 6 mm webs in the support.
++        middle_tab = (rear_tab[1] + 6, front_tab[0] - 6)
++        upper_tabs = (rear_tab, middle_tab, front_tab)
++        holes = [((start + end) / 2, level + stock / 2, end - start, stock)
++                 for level in levels[:-1] for start, end in upper_tabs]
 +        support = [*rear, *reversed(front)]
 +        bottom_joint = [(rear[-1], front[-1], side_edge)]
 +        self.draw_profile(support, "right", "Left shelf support", holes, joint_edges=bottom_joint, corner_radii=radii)
 +        self.draw_profile(support, "right mirror", "Right shelf support", holes, joint_edges=bottom_joint, corner_radii=radii)
 +
 +        clear_width = width - 2 * (self.shelf_side_inset + stock)
-+        edge = [(0, 0), (0, 15), (-stock, 15), (-stock, 27), (0, 27),
-+                (0, depth - 22), (-stock, depth - 22), (-stock, depth - 10),
-+                (0, depth - 10), (0, depth)]
++        columns, rows = grid_size
++        first_x = (clear_width - (columns - 1) * self.grid_pitch) / 2
++        first_y = (depth - (rows - 1) * self.grid_pitch) / 2
++        grid_holes = [(first_x + column * self.grid_pitch, first_y + row * self.grid_pitch,
++                       self.grid_opening, self.grid_opening, self.grid_radius)
++                      for row in range(rows) for column in range(columns)]
++        edge = self.tabbed_edge(depth, upper_tabs, 0, -stock)
 +        shelf = [*edge, *((clear_width - x, y) for x, y in reversed(edge))]
 +        for index in range(len(levels) - 1):
-+            self.draw_profile(shelf, "right", f"Upper shelf {index + 1}")
-+        self.draw_bottom_shelf(clear_width, depth, stock, deck_edge)
++            cutouts = grid_holes if len(levels) - index in self.shelf_gridfinity else ()
++            self.draw_profile(shelf, "right", f"Upper shelf {index + 1}", cutouts)
++        self.draw_bottom_shelf(clear_width, depth, stock, deck_edge, grid_holes if 1 in self.shelf_gridfinity else ())
 +
-+    def draw_bottom_shelf(self, clear_width, depth, stock, deck_edge):
++    def draw_bottom_shelf(self, clear_width, depth, stock, deck_edge, holes):
 +        left, right = -stock, clear_width + stock
 +        left_rear, left_front = (left, 0), (left, depth)
 +        right_rear, right_front = (right, 0), (right, depth)
@@ -166,7 +191,7 @@ index 0000000..923b7ac
 +        shelf = [left_rear, left_front, right_front, right_rear,
 +                 *((across, projection) for projection, across in reversed(rear[1:-1]))]
 +        joints = [(left_rear, left_front, deck_edge), (right_rear, right_front, deck_edge)]
-+        self.draw_profile(shelf, "right", "Bottom finger-jointed shelf", joint_edges=joints)
++        self.draw_profile(shelf, "right", "Bottom finger-jointed shelf", holes, joint_edges=joints)
 +
 +    def render(self):
 +        width, height, stock = self.x, self.y, self.thickness
@@ -176,6 +201,14 @@ index 0000000..923b7ac
 +            raise ValueError("Use 3 mm or 6 mm stock.")
 +        if self.shelf_count and not 80 <= self.shelf_depth <= 200:
 +            raise ValueError("Choose a shelf depth from 80 to 200 mm.")
++        grid_size = (0, 0)
++        if self.shelf_gridfinity:
++            if len(set(self.shelf_gridfinity)) != len(self.shelf_gridfinity) or any(
++                    level < 1 or level > self.shelf_count for level in self.shelf_gridfinity):
++                raise ValueError("Choose distinct Gridfinity levels within the shelf count.")
++            grid_size = self.shelf_grid_size(width, self.shelf_depth, stock)
++            if not all(grid_size):
++                raise ValueError("Increase the shelf size or turn off its Gridfinity cutouts.")
 +        rows = self.cleat_count or (1 if height == 282 else 2)
 +        if height != 282 and rows != 2:
 +            raise ValueError("390 mm and 462 mm wallboards require two hook rows.")
@@ -220,4 +253,4 @@ index 0000000..923b7ac
 +                        (0, brace_width), (0, 0)]
 +        self.draw_profile(bottom_brace, "right", "Bottom brace")
 +        if self.shelf_count:
-+            self.draw_shelves(width, height, stock)
++            self.draw_shelves(width, height, stock, grid_size)

@@ -1,5 +1,5 @@
 import {
-  MAX_WALLBOARDS_PER_EXPORT, WALLBOARD_HOOK_SEATS, WALLBOARD_KIND, wallboardFitIssue, wallboardsIn,
+  MAX_WALLBOARDS_PER_EXPORT, WALLBOARD_HOOK_SEATS, WALLBOARD_KIND, wallboardFitIssue, wallboardGridIssue, wallboardsIn,
   type Wallboard, type WallboardCutJob, type WallboardCutJobV1, type WallboardCutJobV2, type WallboardStock,
 } from '../shared/wallboard'
 
@@ -110,7 +110,10 @@ export function resizeCleatWall(draft: WallboardDraft, wall: CleatWall) {
 export function wallboardCutSelection(draft: WallboardDraft) {
   const selection = draft.boards.filter(board => board.output)
   const fitIssues = new Map<string, string>()
+  let gridIssue = ''
   for (const board of selection) {
+    const invalidGrid = wallboardGridIssue(board, draft.stock)
+    if (!gridIssue && invalidGrid) gridIssue = `${board.name}. ${invalidGrid}`
     const issue = wallboardFitIssue(board, draft.stock)
     if (issue) fitIssues.set(board.id, issue.message)
   }
@@ -121,6 +124,6 @@ export function wallboardCutSelection(draft: WallboardDraft) {
     })),
   }
   const selectionIssue = selection.length === 0 ? 'Turn on Output for at least one wallboard.'
-    : selection.length > MAX_WALLBOARDS_PER_EXPORT ? `Choose up to ${MAX_WALLBOARDS_PER_EXPORT} wallboards per export.` : ''
+    : selection.length > MAX_WALLBOARDS_PER_EXPORT ? `Choose up to ${MAX_WALLBOARDS_PER_EXPORT} wallboards per export.` : gridIssue
   return { job, selection, fitIssues, selectionIssue }
 }

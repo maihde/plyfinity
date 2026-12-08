@@ -106,6 +106,18 @@ def validate_wallboard(job):
         if board_id in ids:
             raise JobError("invalid_dimensions", f"Duplicate board ID {board_id}.", part_id=board_id)
         ids.add(board_id)
+        shelves = board.get("shelves")
+        if shelves and (levels := shelves.get("gridfinityLevels")):
+            from boxes.generators.neatfrenchcleatwallboard import NeatFrenchCleatWallboard
+
+            if any(level > shelves["count"] for level in levels):
+                raise JobError("invalid_dimensions", f"Board {board_id} has a Gridfinity level above its shelf count.",
+                               part_id=board_id)
+            grid_size = NeatFrenchCleatWallboard.shelf_grid_size(board["widthMm"], shelves["depthMm"],
+                                                               stock["thicknessMm"])
+            if not all(grid_size):
+                raise JobError("invalid_dimensions", f"Board {board_id}. Increase the shelf size or turn off "
+                               "its Gridfinity cutouts.", part_id=board_id)
         width = math.ceil(board["widthMm"] + allowance)
         height = math.ceil(board["heightMm"] + allowance)
         if not any(w <= stock["widthMm"] and h <= stock["depthMm"] for w, h in ((width, height), (height, width))):

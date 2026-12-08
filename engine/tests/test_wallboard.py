@@ -19,6 +19,7 @@ from plyengine.fabricate import export, generate
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/wallboard.yaml"
 BATCH_FIXTURE = FIXTURE.with_name("mixed-wallboards.yaml")
 SHELF_FIXTURE = FIXTURE.with_name("shelf-wallboards.yaml")
+GRID_SHELF_FIXTURE = FIXTURE.with_name("gridfinity-shelves.yaml")
 ROLES = {"back-panel", "left-side", "right-side", "top-brace", "bottom-brace"}
 
 
@@ -186,6 +187,7 @@ def test_wallboard_batch_rejects_overflow_duplicate_ids_and_oversized_boards():
     (6, 150, 462, 1, 120, "standard"),
     (6, 54, 282, 4, 80, "slim"),
     (3, 150, 390, 3, 137, "slim"),
+    (6, 150, 390, 3, 200, "slim"),
 ])
 def test_shelf_joinery_matches_the_wallboard_and_decks(tmp_path, stock, width, height, count, depth, style):
     job = yaml.safe_load(FIXTURE.read_bytes())
@@ -210,6 +212,7 @@ def test_shelf_joinery_matches_the_wallboard_and_decks(tmp_path, stock, width, h
     end_land = (depth - 12 * finger_count + 6) / 2
     side_fingers = [(end_land + 12 * index, end_land + 12 * index + 6) for index in range(finger_count)]
     side_lands = list(zip([0, *(end for _, end in side_fingers)], [*(start for start, _ in side_fingers), depth]))
+    upper_tabs = [(15, 27), (33, depth - 28), (depth - 22, depth - 10)]
     assert len(panel_holes) == 6 + rear_fingers
     for holes, x in ((panel_holes[:3], left + 11), (panel_holes[3:6], right - 11 - stock)):
         for hole, y in zip(holes, anchors):
@@ -226,7 +229,7 @@ def test_shelf_joinery_matches_the_wallboard_and_decks(tmp_path, stock, width, h
         assert relative(straight_spans(support, bottom), right if is_mirror else left, -1 if is_mirror else 1) == [
             (y - support_top, y - support_top + 12) for y in anchors
         ]
-        assert len(shelf_holes) == 2 * (count - 1)
+        assert len(shelf_holes) == 3 * (count - 1)
         mortises = []
         for hole in shelf_holes:
             assert not support.intersect(hole)
@@ -235,8 +238,8 @@ def test_shelf_joinery_matches_the_wallboard_and_decks(tmp_path, stock, width, h
             mortises.append((level, h_right - h_left, bottom - stock - h_bottom, bottom - stock - h_top))
         for index in range(count - 1):
             level = int((bottom_face - stock - support_top) * (index + 1) / count + 0.5)
-            assert mortises[index * 2] == pytest.approx((level, stock, 15, 27))
-            assert mortises[index * 2 + 1] == pytest.approx((level, stock, depth - 22, depth - 10))
+            for tab_index, (start, end) in enumerate(upper_tabs):
+                assert mortises[index * 3 + tab_index] == pytest.approx((level, stock, start, end))
         tip_x = left if is_mirror else right
         root_x = tip_x + stock if is_mirror else tip_x - stock
         depth_zero = bottom - stock
@@ -248,7 +251,7 @@ def test_shelf_joinery_matches_the_wallboard_and_decks(tmp_path, stock, width, h
         left, right, top, bottom = deck.bbox()
         assert (right - left, bottom - top) == pytest.approx((depth, width - 22))
         for y in (top, bottom):
-            assert relative(straight_spans(deck, y), left) == [(15, 27), (depth - 22, depth - 10)]
+            assert relative(straight_spans(deck, y), left) == upper_tabs
 
     deck, = parts["bottom-shelf"]
     left, right, top, bottom = deck.bbox()
@@ -332,6 +335,55 @@ def test_shelf_depth_that_outgrows_stock_reports_the_shelf_support():
         export(yaml.safe_dump(job).encode())
     assert exc.value.code == "oversized_part"
     assert exc.value.part_id == "wallboard-a-shelf-left-support"
+
+
+@pytest.mark.parametrize("stock", [3, 6])
+def test_gridfinity_cutouts_are_centered_on_selected_shelves(stock):
+    job = yaml.safe_load(GRID_SHELF_FIXTURE.read_bytes())
+    job["stock"]["thicknessMm"] = stock
+    with ZipFile(io.BytesIO(export(yaml.safe_dump(job).encode()))) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        decks = {}
+        for sheet in manifest["sheets"]:
+            for group in ET.fromstring(archive.read(sheet["file"])):
+                part_id = group.get("id")
+                if part_id in {"grid-shelf-bottom-shelf", "grid-shelf-shelf-1", "grid-shelf-shelf-2"}:
+                    decks[part_id] = outlines([path for path in group if path.get("data-operation") == "cut"])
+        assert len(decks) == 3
+        assert len(decks["grid-shelf-shelf-2"]) == 1
+        for part_id in ("grid-shelf-shelf-1", "grid-shelf-bottom-shelf"):
+            *cutouts, deck = decks[part_id]
+            assert len(cutouts) == 4
+            left, right, top, bottom = deck.bbox()
+            rear_tabs = stock if part_id.endswith("-bottom-shelf") else 0
+            center_x = (left + right + rear_tabs) / 2
+            center_y = (top + bottom) / 2
+            centers = []
+            for cutout in cutouts:
+                assert cutout.isclosed()
+                assert any(isinstance(segment, CubicBezier) for segment in cutout)
+                l, r, t, b = cutout.bbox()
+                assert (r - l, b - t) == pytest.approx((37.8, 37.8), abs=0.001)
+                centers.append(((l + r) / 2 - center_x, (t + b) / 2 - center_y))
+            assert len({(round(x, 3), round(y, 3)) for x, y in centers}) == 4
+            for axis in (0, 1):
+                positions = sorted({round(center[axis], 3) for center in centers})
+                assert positions == pytest.approx([-21, 21], abs=0.101)
+                assert positions[1] - positions[0] == pytest.approx(42)
+
+
+def test_gridfinity_shelves_validate_level_and_stock_clearance():
+    job = yaml.safe_load(GRID_SHELF_FIXTURE.read_bytes())
+    board = job["boards"][0]
+    board["widthMm"] = 78
+    assert read_job(yaml.safe_dump(job).encode())["boards"][0]["shelves"]["gridfinityLevels"] == [1, 3]
+    job["stock"]["thicknessMm"] = 6
+    with pytest.raises(JobError, match="Increase the shelf size") as exc:
+        read_job(yaml.safe_dump(job).encode())
+    assert exc.value.part_id == board["id"]
+    board["shelves"]["gridfinityLevels"] = [4]
+    with pytest.raises(JobError, match="above its shelf count"):
+        read_job(yaml.safe_dump(job).encode())
 
 
 def test_long_engraving_wraps_inside_a_narrow_panel():

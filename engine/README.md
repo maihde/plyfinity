@@ -8,6 +8,8 @@ From a Python 3.12 environment, install the requirements and the patched revisio
 
 The Boxes.py generator is also available directly as `python -m boxes.scripts.boxes_main NeatFrenchCleatWallboard --x 150 --y 282 --thickness 3 --cleat_count 1 --output wallboard.svg`. Add `--shelf_count 2 --shelf_depth 100` for a double shelf and `--shelf_support_style slim` for the reduced-area support profile. The slim profile uses tangent, kerf-compensated curves around the ribs. Closed mortises capture the upper shelves during assembly. The bottom shelf presses up into the two supports using Boxes.py's 6 mm finger joints along the full depth. Seat the assembled supports and shelf in the back panel, then glue after dry-fitting. Use the PlyFinity engine to pack the parts onto particular stock dimensions. Run `python -m plyengine fixtures/shelf-wallboards.yaml shelf-wallboards.zip` for a slim double shelf and a standard tall single shelf in one job.
 
+Run `python -m plyengine fixtures/gridfinity-shelves.yaml gridfinity-shelves.zip` for a board with Gridfinity cutouts on its top and bottom shelves. With the standalone Boxes.py generator, pass `--shelf_count 3 --shelf_gridfinity 1,3` to select the same levels.
+
 `GET /healthz` returns engine and upstream revisions. `POST /v1/cut-jobs?format=svg` accepts `application/yaml` and produces `application/zip`. Use `format=dxf` for DXF. The caller handles user authentication and product entitlements. Request schema and examples are in `contract/` and `fixtures/`.
 
 ## Source and distribution

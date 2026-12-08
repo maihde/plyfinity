@@ -2,7 +2,7 @@ import { stringify } from 'yaml'
 import { readCutJobYaml } from '../shared/cut-job-yaml'
 import { InvalidGridfinityJob, validateGridfinityJob } from '../shared/gridfinity-contract'
 import { dividerLayoutFits, isOutputEnabled, MAX_TRAYS, PITCH, type CutJob } from '../shared/job'
-import { wallboardFitIssue, wallboardsIn, type WallboardCutJob } from '../shared/wallboard'
+import { wallboardFitIssue, wallboardGridIssue, wallboardsIn, type WallboardCutJob } from '../shared/wallboard'
 import { InvalidWallboardJob, validateWallboardJob } from '../shared/wallboard-contract'
 
 export class ApiError extends Error {
@@ -65,6 +65,8 @@ export function parseWallboardJob(body: Buffer): WallboardCutJob {
     throw error
   }
   for (const board of wallboardsIn(job)) {
+    const gridIssue = wallboardGridIssue(board, job.stock)
+    if (gridIssue) throw new ApiError(422, 'invalid_dimensions', `Board ${board.id}. ${gridIssue}`, board.id)
     const issue = wallboardFitIssue(board, job.stock)
     if (issue) throw new ApiError(422, 'oversized_part', `Board ${board.id}. ${issue.message}`, `${board.id}-${issue.role}`)
   }

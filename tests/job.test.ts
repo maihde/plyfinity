@@ -63,6 +63,26 @@ test('wallboard shelf settings round-trip and fit-check the supports as well as 
   }
 })
 
+test('wallboard Gridfinity levels must exist and leave room around a full cell', () => {
+  const job = parseWallboardJob(readFileSync('engine/fixtures/gridfinity-shelves.yaml'))
+  if (job.version !== 2) throw new Error('Expected a wallboard batch')
+  const board = job.boards[0]
+  const shelves = board.shelves
+  assert(shelves)
+  assert.deepEqual(shelves.gridfinityLevels, [1, 3])
+  assert.deepEqual(parseWallboardJob(Buffer.from(engineYaml(job))), job)
+  board.widthMm = 78
+  assert.equal(parseWallboardJob(Buffer.from(engineYaml(job))).stock.thicknessMm, 3)
+  job.stock.thicknessMm = 6
+  assert.throws(() => parseWallboardJob(Buffer.from(engineYaml(job))), (error: unknown) =>
+    error instanceof ApiError && error.code === 'invalid_dimensions' && error.partId === board.id &&
+    /Increase the shelf size/.test(error.message))
+  shelves.gridfinityLevels = [4]
+  assert.throws(() => parseWallboardJob(Buffer.from(engineYaml(job))), /above its shelf count/)
+  shelves.gridfinityLevels = [1, 1]
+  assert.throws(() => parseWallboardJob(Buffer.from(engineYaml(job))), /Invalid job field/)
+})
+
 test('wallboard YAML rejects unbounded generator settings, dimensions, and unsafe syntax', () => {
   for (const input of [
     wallboardYaml + '\nbox_type: GridfinityBase',

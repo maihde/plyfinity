@@ -58,6 +58,8 @@ def generator_entries(job):
                 args.update(shelf_count=shelves["count"], shelf_depth=shelves["depthMm"])
                 if "supportStyle" in shelves:
                     args["shelf_support_style"] = shelves["supportStyle"]
+                if levels := shelves.get("gridfinityLevels"):
+                    args["shelf_gridfinity"] = ",".join(map(str, levels))
             sources.append(("NeatFrenchCleatWallboard", args, source))
         return sources
     stock = job["stock"]

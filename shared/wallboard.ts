@@ -1,4 +1,4 @@
-import type { Stock } from './job'
+import { PITCH, type Stock } from './job'
 
 export const WALLBOARD_KIND = 'neat-french-cleat-wallboard'
 export const WALLBOARD_HEIGHTS = [282, 390, 462] as const
@@ -15,7 +15,7 @@ export const SHELF_SIDE_INSET_MM = 11
 export type WallboardHeight = typeof WALLBOARD_HEIGHTS[number]
 export type WallboardThickness = typeof WALLBOARD_THICKNESSES[number]
 export type WallboardStock = Stock & { thicknessMm: WallboardThickness }
-export type WallboardShelves = { count: number; depthMm: number; supportStyle?: 'standard' | 'slim' }
+export type WallboardShelves = { count: number; depthMm: number; supportStyle?: 'standard' | 'slim'; gridfinityLevels?: number[] }
 export type Wallboard = { id: string; widthMm: number; heightMm: WallboardHeight; cleatCount: 1 | 2; name?: string; shelves?: WallboardShelves }
 type WallboardJobStock = { kind: typeof WALLBOARD_KIND; stock: WallboardStock }
 export type WallboardCutJobV1 = WallboardJobStock & { version: 1; board: Wallboard }
@@ -24,6 +24,23 @@ export type WallboardCutJob = WallboardCutJobV1 | WallboardCutJobV2
 
 export function wallboardsIn(job: WallboardCutJob): Wallboard[] {
   return job.version === 2 ? job.boards : [job.board]
+}
+
+export function wallboardShelfGrid(widthMm: number, depthMm: number, thicknessMm: WallboardThickness) {
+  const opening = 38
+  const rim = 6
+  const cells = (span: number) => Math.max(0, Math.floor((span - 2 * rim + PITCH - opening) / PITCH))
+  return {
+    columns: cells(widthMm - 2 * (SHELF_SIDE_INSET_MM + thicknessMm)),
+    rows: cells(depthMm),
+  }
+}
+
+export function wallboardGridIssue(board: Wallboard, stock: WallboardStock) {
+  const shelves = board.shelves
+  if (!shelves?.gridfinityLevels?.length) return ''
+  const { columns, rows } = wallboardShelfGrid(board.widthMm, shelves.depthMm, stock.thicknessMm)
+  return columns && rows ? '' : 'Increase the shelf size or turn off its Gridfinity cutouts.'
 }
 
 export function wallboardShelfLevels(heightMm: number, count: number, thicknessMm: number) {
