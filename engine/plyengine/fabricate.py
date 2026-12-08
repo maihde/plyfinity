@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -204,14 +205,27 @@ def put_zip(archive, name, data):
     archive.writestr(info, data)
 
 
-def export(job_yaml, output_format="svg"):
+@contextmanager
+def time_phase(timings, name):
+    started = time.monotonic()
+    try:
+        yield
+    finally:
+        timings[name] = round((time.monotonic() - started) * 1000)
+
+
+def export(job_yaml, output_format="svg", *, timings=None):
     job = read_job(job_yaml)
     stock = job["stock"]
     deadline = time.monotonic() + 20
+    if timings is None:
+        timings = {}
     with tempfile.TemporaryDirectory(prefix="plyfinity-") as folder:
         directory = Path(folder)
-        filenames, groups = generate(job, directory, deadline)
-        placements = pack(stock, filenames, groups, directory, deadline)
+        with time_phase(timings, "generationMs"):
+            filenames, groups = generate(job, directory, deadline)
+        with time_phase(timings, "packingMs"):
+            placements = pack(stock, filenames, groups, directory, deadline)
     sheets = {}
     for item in placements:
         sheets.setdefault(item["bin"], []).append(item)

@@ -10,7 +10,7 @@ The Boxes.py generator is also available directly as `python -m boxes.scripts.bo
 
 Run `python -m plyengine fixtures/gridfinity-shelves.yaml gridfinity-shelves.zip` for a board with Gridfinity cutouts on its top and bottom shelves. With the standalone Boxes.py generator, pass `--shelf_count 3 --shelf_gridfinity 1,3` to select the same levels.
 
-`GET /healthz` returns engine and upstream revisions. `POST /v1/cut-jobs?format=svg` accepts `application/yaml` and produces `application/zip`. Use `format=dxf` for DXF. The caller handles user authentication and product entitlements. Request schema and examples are in `contract/` and `fixtures/`.
+`GET /v1/health` returns engine and upstream revisions. `POST /v1/cut-jobs?format=svg` accepts `application/yaml` and produces `application/zip`. Use `format=dxf` for DXF. The caller handles user authentication and product entitlements. Request schema and examples are in `contract/` and `fixtures/`.
 
 ## Source and distribution
 

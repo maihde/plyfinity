@@ -68,7 +68,7 @@ export function createEngine(url: string, useIam: boolean) {
       return Buffer.concat(chunks, total)
     },
     async revision() {
-      const response = await request('/healthz')
+      const response = await request('/v1/health')
       return (await response.json()).revision as string
     },
   }

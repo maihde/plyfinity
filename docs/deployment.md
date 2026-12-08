@@ -23,6 +23,12 @@ The script builds separate images, deploys the IAM-protected engine and public A
 4. Record the Firebase Hosting release and both Cloud Run revision names. Roll back Hosting to its prior release and restore API and engine traffic to the corresponding revisions. Repeat an export to verify compatibility.
 5. Confirm the physical fit in [the architecture release gates](architecture.md), publish the matching [engine source release](../engine/README.md), and set its HTTPS URL in `VITE_ENGINE_SOURCE_URL`. Redeploy with `-PublicRelease`. Enable ads only after configuring a provider-approved script and consent process. When `VITE_AD_SCRIPT_URL` is configured, PlyFinity waits for opt-in before loading it, places its slot below the editor, and lets the user withdraw consent. Use a provider integration that targets `#plyfinity-ad` and meets the launch markets’ requirements.
 
+## Staged engine checks
+
+Deploy the candidate engine image with a revision tag and `--no-traffic`, keeping zero minimum instances. Use a fresh revision for each cold smoke test. Send the fixture as the first authenticated request to the tagged URL, then repeat it on the warm instance. Run both `engine/fixtures/mixed-drawers.yaml` and `engine/fixtures/gridfinity-shelves.yaml`. Verify that each result fits within the API's 23-second upstream request budget and that its ZIP contains the expected sheet and part counts and candidate source revision.
+
+After the export tests, check `GET /v1/health` for the same engine revision. Health probes can start the engine, so run them after the cold export. Cloud Run reserves some paths ending in `z`. In Cloud Logging, correlate startup events and request latency with the engine's `fabrication_export` entries for generation and packing timings and timeout errors. Record the tagged revision and the existing production revisions before promoting the candidate.
+
 ## Public beta export quotas
 
 Enable both Google and Anonymous providers in Firebase Authentication. Create the default Firestore database in Native mode and grant the API runtime service account `roles/datastore.user`. Deploy the deny-all client rules in `infra/firestore.rules`. Configure Firestore TTL for the `expiresAt` field of the `exportQuotas` collection group to clean up expired quota documents.
